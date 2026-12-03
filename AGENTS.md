@@ -20,6 +20,10 @@ xcodebuild build -project PortDeck.xcodeproj -scheme PortDeck \
 xcodebuild test -project PortDeck.xcodeproj -scheme PortDeck \
   -only-testing:PortDeckTests \
   -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
+# Faster local loop: the unsigned xcodebuild test above.
+# Matches the CI test gate: picks/boots a simulator, builds an ad hoc-signed host,
+# runs the native keychain tests and UI contracts (see docs/CI_TEST_TIMINGS.md).
+python3 scripts/run_ci_tests.py
 
 ./take_screenshots.sh --iphone-only
 ```
@@ -28,4 +32,14 @@ Use the `-demo-data` launch argument for a deterministic in-memory fleet with si
 
 ## Product scope
 
-Build the PortOS companion described in [issue #2678](https://github.com/atomantic/PortOS/issues/2678): multi-instance management first, followed by dictated daily logs, brain entries, palette-safe quick actions, and MeatSpace POST support. The recording implementation is a temporary legacy scaffold and does not define new product work.
+The integration contract is [`docs/COMPANION_APP_API.md`](https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md) in PortOS. The work began as PortOS issue [#2678](https://github.com/atomantic/PortOS/issues/2678), which is kept as history only.
+
+Product order:
+
+1. Multi-instance PortOS management (first).
+2. Dictated daily logs.
+3. Brain entries.
+4. Palette-safe quick actions.
+5. MeatSpace POST support.
+
+PortDeck has no recording code. A future audio capture mode uploads directly to the user's own PortOS instance (see the README's privacy boundary).
