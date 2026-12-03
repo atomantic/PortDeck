@@ -80,7 +80,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Connection model")
                 } footer: {
-                    Text("Passwordless PortOS installs use the tailnet trust boundary. Password-protected installs use HTTP Basic. Credentials stay in the local Keychain unless optional iCloud sync is enabled.")
+                    Text("Passwordless PortOS installs use the tailnet trust boundary. Password-protected installs sign in with a device-only PortOS operator session. Credentials stay in the local Keychain unless optional iCloud sync is enabled.")
                 }
 
                 if appState.isOfflineDemo {

@@ -330,7 +330,7 @@ final class CaptureComposerModelTests: XCTestCase {
             let request = await transport.request
             XCTAssertEqual(request?.url?.host, "capture.example")
             XCTAssertEqual(request?.url?.path, "/api/brain/daily-log/2026-10-24/append")
-            XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Basic \(Data(":fake-password".utf8).base64EncodedString())")
+            XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer capture-session")
             let body = try XCTUnwrap(request?.httpBody)
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
             XCTAssertEqual(json["text"] as? String, "Remember this")
@@ -362,7 +362,7 @@ final class CaptureComposerModelTests: XCTestCase {
         let request = await transport.request
         XCTAssertEqual(request?.url?.host, "capture.example")
         XCTAssertEqual(request?.url?.path, destination == .brain ? "/api/palette/action/brain_capture" : "/api/palette/action/daily_log_append")
-        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Basic \(Data(":fake-password".utf8).base64EncodedString())")
+        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer capture-session")
         let body = try XCTUnwrap(request?.httpBody)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let args = try XCTUnwrap(json["args"] as? [String: Any])
@@ -430,6 +430,8 @@ private actor CaptureTransport: HTTPTransport {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        // The operator-session login is not a capture request.
+        if request.url?.path == "/api/auth/login" { return OperatorSessionFixture.login(request, token: "capture-session") }
         self.request = request
         requestCount += 1
         if suspended && requestCount == 1 {

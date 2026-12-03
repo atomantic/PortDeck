@@ -161,24 +161,28 @@ struct AddInstanceView: View {
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
+        var openedSession = false
         do {
             if requiresPassword && password.isEmpty { throw PortOSAPIError.authenticationRequired }
-            do {
-                _ = try await appState.api.topology(
-                    baseURL: discoveredURL,
-                    password: requiresPassword ? password : nil
-                )
-            } catch PortOSAPIError.authenticationRequired {
-                requiresPassword = true
-                focusedField = .password
-                throw PortOSAPIError.authenticationRequired
-            }
             let duplicate = instances.contains {
                 $0.baseURLString == discoveredURL.absoluteString ||
                 (health.instanceID != nil && $0.instanceID == health.instanceID)
             }
             guard !duplicate else {
                 throw PortOSAPIError.server(status: 409, message: "This PortOS instance is already in your fleet.")
+            }
+            do {
+                if requiresPassword {
+                    // Validates the password and seeds the operator session for this profile.
+                    try await appState.api.login(baseURL: discoveredURL, password: password)
+                    openedSession = true
+                } else {
+                    _ = try await appState.api.topology(baseURL: discoveredURL, password: nil)
+                }
+            } catch PortOSAPIError.authenticationRequired {
+                requiresPassword = true
+                focusedField = .password
+                throw PortOSAPIError.authenticationRequired
             }
 
             let instance = PortOSInstance(baseURL: discoveredURL, localLabel: localLabel, health: health)
@@ -190,7 +194,10 @@ struct AddInstanceView: View {
             appState.select(instance)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            // Do not leave a session behind for a profile that was never saved.
+            if openedSession { await appState.api.endSession(baseURL: discoveredURL) }
+            let label = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            errorMessage = error.portOSDescription(instanceName: label.isEmpty ? health.name : label)
         }
     }
 }

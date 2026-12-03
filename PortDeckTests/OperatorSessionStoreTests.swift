@@ -1,0 +1,170 @@
+import Security
+import XCTest
+@testable import PortDeck
+
+final class OperatorSessionStoreTests: XCTestCase {
+    private let key = "https://studio.tail123.ts.net:5555"
+    private let service = OperatorSessionKeychain.defaultService
+
+    func testTokenIsPersistedDeviceOnlyAndNeverSynchronizable() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+
+        await store.seed("device-session", for: key)
+
+        let item = try XCTUnwrap(keychain.attributes(service: service, account: key, synchronizable: false))
+        XCTAssertEqual(item[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        XCTAssertEqual(item[kSecAttrSynchronizable as String] as? Bool, false)
+        XCTAssertNil(keychain.attributes(service: service, account: key, synchronizable: true))
+        XCTAssertFalse(keychain.calls.contains { $0.query[kSecAttrSynchronizable as String] as? Bool == true })
+    }
+
+    func testPersistedSessionSurvivesRelaunch() async {
+        let keychain = InMemoryKeychainItemClient()
+        await OperatorSessionFixture.store(keychain).seed("relaunch-session", for: key)
+
+        let relaunched = OperatorSessionFixture.store(keychain)
+        let token = await relaunched.token(for: key)
+        XCTAssertEqual(token, "relaunch-session")
+    }
+
+    func testRemoveDeletesPersistedTokenAndReturnsItForRevocation() async {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        await store.seed("old-session", for: key)
+
+        let removed = await store.remove(for: key)
+
+        XCTAssertEqual(removed, "old-session")
+        let remaining = await store.token(for: key)
+        XCTAssertNil(remaining)
+        XCTAssertNil(keychain.data(account: key))
+    }
+
+    func testSynchronousRemovalDeletesOnlyThePersistedItem() throws {
+        let keychain = InMemoryKeychainItemClient()
+        keychain.seed(service: service, account: key, data: Data("persisted".utf8), synchronizable: false)
+        let store = OperatorSessionFixture.store(keychain)
+
+        XCTAssertEqual(try store.removePersistedToken(for: key), "persisted")
+        XCTAssertNil(keychain.data(account: key))
+        keychain.failures = [.init(operation: .delete, status: errSecInteractionNotAllowed)]
+        XCTAssertThrowsError(try store.removePersistedToken(for: key))
+    }
+
+    func testStaleInvalidationKeepsNewerSession() async {
+        let store = OperatorSessionFixture.store(InMemoryKeychainItemClient())
+        await store.seed("newer", for: key)
+
+        await store.invalidate("older", for: key)
+        var current = await store.token(for: key)
+        XCTAssertEqual(current, "newer")
+
+        await store.invalidate("newer", for: key)
+        current = await store.token(for: key)
+        XCTAssertNil(current)
+    }
+
+    func testUnavailableKeychainKeepsSessionInMemory() async {
+        let keychain = InMemoryKeychainItemClient()
+        keychain.failures = [
+            .init(operation: .read, status: errSecMissingEntitlement),
+            .init(operation: .update, status: errSecMissingEntitlement)
+        ]
+        let store = OperatorSessionFixture.store(keychain)
+
+        let missing = await store.token(for: key)
+        XCTAssertNil(missing)
+        await store.seed("memory-session", for: key)
+        let token = await store.token(for: key)
+        XCTAssertEqual(token, "memory-session")
+    }
+
+    func testLoginSupersededByRemovalIsNotPersisted() async throws {
+        let store = OperatorSessionFixture.store(InMemoryKeychainItemClient())
+        let gate = LoginGate()
+
+        let login = Task { try await store.login(for: key) { await gate.run() } }
+        await gate.waitUntilStarted()
+        await store.remove(for: key)
+        await gate.release(with: "late-session")
+        let token = try await login.value
+
+        XCTAssertEqual(token, "late-session")
+        let stored = await store.token(for: key)
+        XCTAssertNil(stored, "A login superseded by removal must not be persisted")
+    }
+}
+
+/// Shared operator-session doubles for transport-level tests.
+enum OperatorSessionFixture {
+    static func store(_ keychain: InMemoryKeychainItemClient) -> OperatorSessionStore {
+        OperatorSessionStore(keychain: OperatorSessionKeychain(client: keychain))
+    }
+
+    /// PortOS's login response: a port-scoped `HttpOnly` session cookie.
+    static func login(_ request: URLRequest, token: String, cookieName: String? = nil) -> (Data, URLResponse) {
+        let name = cookieName ?? "portos_auth_\(request.url?.port ?? 5555)"
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: [
+                "Content-Type": "application/json",
+                "Set-Cookie": "\(name)=\(token); HttpOnly; SameSite=Strict; Path=/"
+            ]
+        )!
+        return (Data(#"{"authenticated":true}"#.utf8), response)
+    }
+}
+
+/// Replies per request from a closure and records every request it received.
+actor ScriptedTransport: HTTPTransport {
+    struct Reply {
+        var status = 200
+        var headers: [String: String] = [:]
+        var body = "{}"
+    }
+
+    private let handler: @Sendable (URLRequest) -> Reply
+    private(set) var requests: [URLRequest] = []
+
+    init(_ handler: @escaping @Sendable (URLRequest) -> Reply) {
+        self.handler = handler
+    }
+
+    var paths: [String] { requests.map { $0.url?.path ?? "" } }
+    var logins: Int { requests.filter { $0.url?.path == "/api/auth/login" }.count }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let reply = handler(request)
+        var headers = reply.headers
+        headers["Content-Type"] = headers["Content-Type"] ?? "application/json"
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        return (Data(reply.body.utf8), response)
+    }
+}
+
+private actor LoginGate {
+    private var calls = 0
+    private var started: [CheckedContinuation<Void, Never>] = []
+    private var pending: CheckedContinuation<String, Never>?
+
+    func run() async -> String {
+        calls += 1
+        started.forEach { $0.resume() }
+        started.removeAll()
+        return await withCheckedContinuation { pending = $0 }
+    }
+
+    func waitUntilStarted() async {
+        if calls > 0 { return }
+        await withCheckedContinuation { started.append($0) }
+    }
+
+    func release(with token: String) {
+        pending?.resume(returning: token)
+        pending = nil
+    }
+}

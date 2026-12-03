@@ -100,18 +100,28 @@ struct DemoHTTPTransport: HTTPTransport {
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await Task.sleep(for: .milliseconds(80))
         let (statusCode, body) = response(for: request)
+        var headers = ["Content-Type": "application/json"]
+        if request.httpMethod == "POST", request.url?.path == "/api/auth/login" {
+            let port = request.url?.port ?? 5555
+            headers["Set-Cookie"] = "portos_auth_\(port)=\(Self.demoSessionToken); HttpOnly; SameSite=Strict; Path=/"
+        }
         let response = HTTPURLResponse(
             url: request.url!,
             statusCode: statusCode,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: headers
         )!
         return (Data(body.utf8), response)
     }
 
+    /// A fixed, invented operator session; the offline demo never contacts PortOS.
+    static let demoSessionToken = "demo-operator-session"
+
     private func response(for request: URLRequest) -> (Int, String) {
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"
+        if method == "POST", path == "/api/auth/login" { return (200, #"{"authenticated":true}"#) }
+        if method == "POST", path == "/api/auth/logout" { return (200, #"{"ok":true}"#) }
         if method == "GET", path == "/api/system/health" { return (200, healthBody(for: request.url?.host)) }
         if method == "GET", path == "/api/instances" { return (200, topologyBody) }
         if method == "GET", path == "/api/instances/assignable" {

@@ -66,7 +66,10 @@ final class AppState {
     ) {
         self.saveFleetRemoval = saveFleetRemoval
         self.tailcat = tailcat
-        self.api = api ?? PortOSAPIClient(transport: TailcatRoutingTransport(pool: tailcat))
+        self.api = api ?? PortOSAPIClient(
+            transport: TailcatRoutingTransport(pool: tailcat),
+            sessions: .deviceKeychain()
+        )
         self.credentials = credentials ?? TailcatAwareCredentialStore(tailcat: tailcat.store)
         self.defaults = defaults
         self.isOfflineDemo = isOfflineDemo
@@ -76,7 +79,11 @@ final class AppState {
         dailyLogReminderMinutes = defaults.object(forKey: Self.dailyLogReminderMinutesKey) == nil
             ? Self.defaultDailyLogReminderMinutes
             : defaults.integer(forKey: Self.dailyLogReminderMinutesKey)
-        fleetSyncCoordinator = FleetSyncCoordinator(store: fleetSyncStore, credentials: self.credentials)
+        fleetSyncCoordinator = FleetSyncCoordinator(
+            store: fleetSyncStore,
+            credentials: self.credentials,
+            sessions: self.api.sessions
+        )
         if let value = defaults.string(forKey: Self.selectedInstanceKey) {
             selectedInstanceID = UUID(uuidString: value)
         }
@@ -200,9 +207,14 @@ final class AppState {
             .filter { $0.localID != instance.localID }
         try recordFleetDeletion(instance)
         let secureRemoval = try FleetInstanceRemoval(instance: instance, credentials: credentials, tailcat: tailcat)
+        let sessionURL = instance.baseURL
         var compensation = FleetInstanceRemoval.Compensation.none
+        var revokedSession: String?
         do {
             compensation = try secureRemoval.removeSecureState()
+            // Like a direct password, the session stays removed if persistence fails;
+            // the profile would simply log in again on its next request.
+            revokedSession = try api.sessions.removePersistedToken(for: instance.baseURLString)
             modelContext.delete(instance)
             try saveFleetRemoval(modelContext)
         } catch {
@@ -212,6 +224,10 @@ final class AppState {
         }
         if !remaining.contains(where: { $0.localID == selectedInstanceID }) {
             selectedInstanceID = remaining.first?.localID
+        }
+        if let sessionURL {
+            let api = api
+            Task { await api.endSession(baseURL: sessionURL, knownToken: revokedSession) }
         }
         secureRemoval.disconnectAfterPersistence()
     }

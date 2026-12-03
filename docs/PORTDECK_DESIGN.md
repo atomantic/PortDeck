@@ -47,7 +47,7 @@ When iCloud sync is enabled, PortDeck writes a compact fleet-profile index and e
 ## Security boundaries
 
 - A native `URLSession` sends no browser `Origin`, matching the PortOS native-client contract and its CSRF posture.
-- HTTP Basic uses `base64(":" + password)` because PortOS is password-only.
+- Password-protected instances use a PortOS operator session from `POST /api/auth/login`, sent as `Authorization: Bearer` rather than through a shared cookie jar. HTTP Basic is not sent, because PortOS host control requires a session. Session tokens are device-only Keychain items keyed by profile endpoint. They are never synchronizable and never part of the synced fleet profile, and they are revoked when the profile is removed or its password or endpoint changes.
 - Passwords are never persisted in SwiftData, UserDefaults, logs, or app state restoration. They use device-only Keychain items by default and synchronizable iCloud Keychain items only after explicit opt-in.
 - Fleet metadata may use an app-scoped synchronizable Keychain item after the same opt-in. Brain entries, Daily Logs, action payloads, and POST content are never included in that fleet sync.
 - HTTP exists only to support the documented private-tailnet deployment shape. HTTPS still uses normal system trust; self-signed trust bypasses are intentionally absent.

@@ -84,19 +84,28 @@ struct EditInstanceView: View {
         do {
             let baseURL = try PortOSEndpoint.normalize(endpoint)
             if instance.authRequired && password.isEmpty { throw PortOSAPIError.authenticationRequired }
+            let health = try await appState.api.discover(baseURL: baseURL)
+            if instance.usesTailcat && !health.authRequired { throw TailcatError.passwordRequired }
+            if health.authRequired && password.isEmpty { throw PortOSAPIError.authenticationRequired }
+            // A session belongs to one endpoint and password. Saving ends the old one
+            // (best-effort logout); the login below validates the password and opens
+            // the replacement that the rename and later requests use.
+            if let previousURL = instance.baseURL {
+                await appState.api.endSession(baseURL: previousURL)
+            }
+            if health.authRequired {
+                try await appState.api.login(baseURL: baseURL, password: password)
+            }
             let trimmedRemoteName = remoteName.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedRemoteName != instance.remoteName {
                 let identity = try await appState.api.renameSelf(
                     name: trimmedRemoteName,
                     baseURL: baseURL,
-                    password: password.isEmpty ? nil : password
+                    password: health.authRequired ? password : nil
                 )
                 instance.remoteName = identity.name ?? trimmedRemoteName
             }
-            let health = try await appState.api.discover(baseURL: baseURL)
-            if instance.usesTailcat && !health.authRequired { throw TailcatError.passwordRequired }
             if health.authRequired {
-                _ = try await appState.api.topology(baseURL: baseURL, password: password)
                 try appState.credentials.setPassword(password, for: instance.localID)
             } else {
                 try appState.credentials.removePassword(for: instance.localID)
@@ -110,7 +119,7 @@ struct EditInstanceView: View {
             onSaved()
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 }

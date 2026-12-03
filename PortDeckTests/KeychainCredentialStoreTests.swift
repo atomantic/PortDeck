@@ -270,6 +270,25 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         }
     }
 
+    func testICloudOptInNeverSyncsTheDeviceOnlyOperatorSession() async throws {
+        let suite = "CredentialSyncWorkflowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fixture = try CredentialWorkflowFixture(defaults: defaults)
+        let key = "https://fixture.example:5555"
+        await fixture.app.api.sessions.seed("device-session-token", for: key)
+
+        _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+
+        fixture.assertPasswordCopies(local: false, cloud: true)
+        let service = OperatorSessionKeychain.defaultService
+        XCTAssertNotNil(fixture.sessionClient.attributes(service: service, account: key, synchronizable: false))
+        XCTAssertNil(fixture.sessionClient.attributes(service: service, account: key, synchronizable: true))
+        XCTAssertEqual(fixture.fleet.profiles.map(\.localID), [fixture.id])
+        let payload = String(decoding: try JSONEncoder().encode(fixture.fleet.profiles), as: UTF8.self)
+        XCTAssertFalse(payload.contains("device-session-token"))
+    }
+
     private func withFixture(_ run: (CredentialWorkflowFixture) throws -> Void) throws {
         let suite = "CredentialSyncWorkflowTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -283,6 +302,7 @@ private final class CredentialWorkflowFixture {
     let id = UUID()
     let service = "CredentialSyncWorkflowTests.\(UUID().uuidString)"
     let client = InMemoryKeychainItemClient()
+    let sessionClient = InMemoryKeychainItemClient()
     let fleet = CredentialWorkflowFleetStore()
     let defaults: UserDefaults
     let context: ModelContext
@@ -296,7 +316,10 @@ private final class CredentialWorkflowFixture {
         context = ModelContext(container)
         let preference = CredentialSyncPreference(defaults: defaults)
         credentials = KeychainCredentialStore(service: service, keychain: client, iCloudEnabled: { preference.enabled })
-        app = AppState(credentials: credentials, fleetSyncStore: fleet, defaults: defaults)
+        app = AppState(
+            api: PortOSAPIClient(sessions: OperatorSessionFixture.store(sessionClient)),
+            credentials: credentials, fleetSyncStore: fleet, defaults: defaults
+        )
         context.insert(PortOSInstance(localID: id, baseURL: URL(string: "https://fixture.example:5555")!, localLabel: "Fixture",
                                       health: PortOSHealth(status: "ok", version: "1", hostname: "fixture",
                                                            instanceID: "fixture", name: "Fixture", authRequired: true, scheme: "https")))

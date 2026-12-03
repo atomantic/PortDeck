@@ -88,7 +88,7 @@ struct AddFederationPeerView: View {
             onAdded()
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 }

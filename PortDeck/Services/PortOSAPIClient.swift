@@ -137,6 +137,12 @@ private final class OriginRedirectDelegate: NSObject, URLSessionTaskDelegate, @u
 
 enum PortOSAPIError: LocalizedError, Equatable {
     case authenticationRequired
+    /// PortOS refused the request for this caller (HTTP 403). The password is not the problem.
+    case forbidden(code: String?, message: String)
+    /// A password-free PortOS reserves host control for loopback callers.
+    case instancePasswordRequired
+    case rateLimited(String)
+    case missingSession
     case invalidResponse
     case redirectedOutsideInstance
     case server(status: Int, message: String)
@@ -146,6 +152,10 @@ enum PortOSAPIError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .authenticationRequired: "PortOS rejected the password. Update the credential and try again."
+        case .forbidden(_, let message): message
+        case .instancePasswordRequired: Self.instancePasswordMessage(for: "this PortOS instance")
+        case .rateLimited(let message): message
+        case .missingSession: "PortOS accepted the password but did not start a session. Update PortOS and try again."
         case .invalidResponse: "The host did not return a valid HTTP response."
         case .redirectedOutsideInstance: "This PortOS instance redirected to a different server. Update its configured endpoint before trying again."
         case .server(let status, let message): "PortOS returned HTTP \(status): \(message)"
@@ -153,15 +163,90 @@ enum PortOSAPIError: LocalizedError, Equatable {
         case .decoding(let message): "PortOS returned data this app does not understand: \(message)"
         }
     }
+
+    /// The server answered, so the instance is reachable even though this call failed.
+    var instanceWasReachable: Bool {
+        switch self {
+        case .forbidden, .instancePasswordRequired, .rateLimited: true
+        default: false
+        }
+    }
+
+    static func instancePasswordMessage(for instanceName: String) -> String {
+        "Set an instance password on \(instanceName) to use this from PortDeck."
+    }
 }
 
+extension Error {
+    /// User-facing text that names the profile where PortOS asks the user to act on it.
+    func portOSDescription(instanceName: String) -> String {
+        if let error = self as? PortOSAPIError, error == .instancePasswordRequired {
+            return PortOSAPIError.instancePasswordMessage(for: instanceName)
+        }
+        return localizedDescription
+    }
+}
+
+/// Talks to one PortOS profile at a time. A non-empty `password` marks a
+/// password-enabled profile: every request then carries an operator session as
+/// `Authorization: Bearer`, obtained lazily from `POST /api/auth/login`. HTTP Basic
+/// is never sent, because PortOS host control (every non-GET `/api/*`) requires a
+/// session. See PortOS `docs/COMPANION_APP_API.md`.
 struct PortOSAPIClient: Sendable {
     private let transport: any HTTPTransport
+    let sessions: OperatorSessionStore
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
-    init(transport: any HTTPTransport = TailcatRoutingTransport()) {
+    /// The default session store is memory-only; the app passes `.deviceKeychain()`.
+    init(transport: any HTTPTransport = TailcatRoutingTransport(), sessions: OperatorSessionStore = OperatorSessionStore()) {
         self.transport = transport
+        self.sessions = sessions
+    }
+
+    /// Validates `password` by opening a new operator session, which then serves
+    /// this profile's requests. Any in-flight lazy login for the profile is superseded.
+    @discardableResult
+    func login(baseURL: URL, password: String) async throws -> String {
+        let token = try await openSession(baseURL: baseURL, password: password)
+        await sessions.seed(token, for: Self.sessionKey(baseURL))
+        return token
+    }
+
+    /// Forgets the profile's session (memory and Keychain) and revokes it on the
+    /// server with a best-effort `POST /api/auth/logout`. Removal is complete when
+    /// this returns; the returned task only reports when the revocation finishes.
+    @discardableResult
+    func endSession(baseURL: URL, knownToken: String? = nil) async -> Task<Void, Never>? {
+        guard let token = await sessions.remove(for: Self.sessionKey(baseURL)) ?? knownToken,
+              let url = try? makeURL(baseURL: baseURL, path: "/api/auth/logout") else { return nil }
+        var request = makeRequest(url: url, method: "POST", body: Data("{}".utf8), token: token)
+        request.httpShouldHandleCookies = false
+        let transport = transport
+        return Task { _ = try? await transport.data(for: request) }
+    }
+
+    static func sessionKey(_ baseURL: URL) -> String { baseURL.absoluteString }
+
+    /// The session token from a login response's `Set-Cookie`. PortOS names the
+    /// cookie `portos_auth` or, port-scoped, `portos_auth_<port>`; it may also clear
+    /// a stale legacy cookie in the same response.
+    static func sessionToken(from response: HTTPURLResponse) -> String? {
+        guard let url = response.url else { return nil }
+        var headers: [String: String] = [:]
+        for (name, value) in response.allHeaderFields {
+            if let name = name as? String, let value = value as? String { headers[name] = value }
+        }
+        let candidates = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url).filter { cookie in
+            let isSessionName = cookie.name == "portos_auth"
+                || (cookie.name.hasPrefix("portos_auth_") && Int(cookie.name.dropFirst("portos_auth_".count)) != nil)
+            let isLive = cookie.expiresDate.map { $0 > Date() } ?? true
+            return isSessionName && isLive && !cookie.value.isEmpty
+        }
+        let cookie = candidates.first { $0.name != "portos_auth" } ?? candidates.first
+        guard let value = cookie?.value else { return nil }
+        let token = value.removingPercentEncoding ?? value
+        return token.isEmpty ? nil : token
     }
 
     func discover(baseURL: URL) async throws -> PortOSHealth {
@@ -351,16 +436,71 @@ struct PortOSAPIClient: Sendable {
         body: Data? = nil
     ) async throws -> Response {
         let url = try makeURL(baseURL: baseURL, path: path)
+        guard let password, !password.isEmpty else {
+            let request = makeRequest(url: url, method: method, body: body, token: nil)
+            return try decode(try await send(request, passwordFree: true))
+        }
+
+        let key = Self.sessionKey(baseURL)
+        let login: @Sendable () async throws -> String = { [self] in
+            try await openSession(baseURL: baseURL, password: password)
+        }
+        if let cached = await sessions.token(for: key) {
+            do {
+                return try await sendWithSession(url: url, method: method, body: body, token: cached, key: key)
+            } catch PortOSAPIError.authenticationRequired {
+                // PortOS rejected the expired or revoked session before dispatching
+                // the request, so one fresh login and one retry are safe.
+            }
+        }
+        // Another request may already have replaced a rejected session.
+        let token: String
+        if let current = await sessions.token(for: key) {
+            token = current
+        } else {
+            token = try await sessions.login(for: key, using: login)
+        }
+        return try await sendWithSession(url: url, method: method, body: body, token: token, key: key)
+    }
+
+    /// Sends one session-authenticated request. A 401 retires the session it carried.
+    private func sendWithSession<Response: Decodable>(
+        url: URL,
+        method: String,
+        body: Data?,
+        token: String,
+        key: String
+    ) async throws -> Response {
+        do {
+            return try decode(try await send(makeRequest(url: url, method: method, body: body, token: token), passwordFree: false))
+        } catch PortOSAPIError.authenticationRequired {
+            await sessions.invalidate(token, for: key)
+            throw PortOSAPIError.authenticationRequired
+        }
+    }
+
+    private func openSession(baseURL: URL, password: String) async throws -> String {
+        let url = try makeURL(baseURL: baseURL, path: "/api/auth/login")
+        var request = makeRequest(url: url, method: "POST", body: try encoder.encode(LoginRequest(password: password)), token: nil)
+        // The token is read from the response and kept per profile, never in
+        // HTTPCookieStorage.shared, which would mix instances that share a host.
+        request.httpShouldHandleCookies = false
+        let (_, response) = try await send(request, passwordFree: false)
+        guard let token = Self.sessionToken(from: response) else { throw PortOSAPIError.missingSession }
+        return token
+    }
+
+    private func makeRequest(url: URL, method: String, body: Data?, token: String?) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        if let password, !password.isEmpty {
-            let credential = Data(":\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(credential)", forHTTPHeaderField: "Authorization")
-        }
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
 
+    private func send(_ request: URLRequest, passwordFree: Bool) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -373,14 +513,28 @@ struct PortOSAPIClient: Sendable {
             throw PortOSAPIError.unreachable(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw PortOSAPIError.invalidResponse }
-        if http.statusCode == 401 || http.statusCode == 403 { throw PortOSAPIError.authenticationRequired }
         guard (200...299).contains(http.statusCode) else {
-            let envelope = try? decoder.decode(ServerErrorEnvelope.self, from: data)
-            let message = envelope?.message ?? envelope?.error ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-            throw PortOSAPIError.server(status: http.statusCode, message: message)
+            throw Self.error(status: http.statusCode, data: data, passwordFree: passwordFree, decoder: decoder)
         }
+        return (data, http)
+    }
+
+    private static func error(status: Int, data: Data, passwordFree: Bool, decoder: JSONDecoder) -> PortOSAPIError {
+        let envelope = try? decoder.decode(ServerErrorEnvelope.self, from: data)
+        let message = envelope?.message ?? envelope?.error ?? HTTPURLResponse.localizedString(forStatusCode: status)
+        switch (status, envelope?.code) {
+        case (401, _): return .authenticationRequired
+        case (400, "AUTH_NOT_ENABLED"): return .instancePasswordRequired
+        case (403, "HOST_CONTROL_FORBIDDEN") where passwordFree: return .instancePasswordRequired
+        case (403, let code): return .forbidden(code: code, message: message)
+        case (429, "AUTH_RATE_LIMITED"): return .rateLimited(message)
+        default: return .server(status: status, message: message)
+        }
+    }
+
+    private func decode<Response: Decodable>(_ result: (Data, HTTPURLResponse)) throws -> Response {
         do {
-            return try decoder.decode(Response.self, from: data)
+            return try decoder.decode(Response.self, from: result.0)
         } catch {
             throw PortOSAPIError.decoding(error.localizedDescription)
         }
@@ -409,4 +563,5 @@ private struct CreateTaskRequest: Encodable {
         case targetInstanceID = "targetInstanceId"
     }
 }
-private struct ServerErrorEnvelope: Decodable { let error: String?; let message: String? }
+private struct LoginRequest: Encodable { let password: String }
+private struct ServerErrorEnvelope: Decodable { let error: String?; let message: String?; let code: String? }

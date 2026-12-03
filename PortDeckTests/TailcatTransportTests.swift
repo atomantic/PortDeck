@@ -110,19 +110,47 @@ final class TailcatTransportTests: XCTestCase {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = Data("private capture".utf8)
-        request.setValue("Basic instance-password", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer operator-session", forHTTPHeaderField: "Authorization")
         _ = try await transport.data(for: request)
         let routed = try XCTUnwrap(direct.lastRequest)
         XCTAssertEqual(routed.url?.host, "127.0.0.1")
         XCTAssertEqual(routed.url?.port, 19443)
         XCTAssertEqual(routed.url?.path, request.url?.path)
         XCTAssertEqual(routed.httpBody, request.httpBody)
-        XCTAssertEqual(routed.value(forHTTPHeaderField: "Authorization"), "Basic instance-password")
+        XCTAssertEqual(routed.value(forHTTPHeaderField: "Authorization"), "Bearer operator-session")
         XCTAssertEqual(routed.value(forHTTPHeaderField: "X-PortDeck-Tunnel"), tunnel.token)
         XCTAssertFalse(routed.httpShouldHandleCookies)
         XCTAssertFalse(routed.url!.absoluteString.contains(testConnection.address))
         await pool.discardDraft(for: id)
         XCTAssertEqual(tunnel.closeCount, 1)
+    }
+
+    func testClientSessionLoginAndBearerSurviveTheTailcatRouteRewrite() async throws {
+        let (pool, _, tunnel) = makePool()
+        let id = UUID()
+        _ = try await pool.stage(testConnection, for: id)
+        let direct = ScriptedTransport { request in
+            request.url?.path == "/api/auth/login"
+                ? .init(headers: ["Set-Cookie": "portos_auth_5565=tunnel-session; HttpOnly; SameSite=Strict; Path=/"])
+                : .init(body: #"{"ok":true,"result":{"ok":true,"summary":"Captured"}}"#)
+        }
+        let client = PortOSAPIClient(transport: TailcatRoutingTransport(pool: pool, direct: direct))
+
+        _ = try await client.invokeAction(
+            id: "brain_capture", arguments: ["text": .string("private")],
+            baseURL: TailcatEndpoint.make(profileID: id), password: "unit-password"
+        )
+
+        let requests = await direct.requests
+        XCTAssertEqual(requests.map { $0.url?.path ?? "" }, ["/api/auth/login", "/api/palette/action/brain_capture"])
+        XCTAssertTrue(requests.allSatisfy { $0.url?.host == "127.0.0.1" && $0.url?.port == 19443 })
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "X-PortDeck-Tunnel") == tunnel.token })
+        XCTAssertTrue(requests.allSatisfy { !$0.httpShouldHandleCookies })
+        XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer tunnel-session")
+        let stored = await client.sessions.token(for: TailcatEndpoint.make(profileID: id).absoluteString)
+        XCTAssertEqual(stored, "tunnel-session")
+        await pool.discardDraft(for: id)
     }
 
     func testDirectProfilesKeepTheirOriginalTransport() async throws {
@@ -167,7 +195,7 @@ final class TailcatTransportTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var failSave = true
-        let state = AppState(defaults: defaults, tailcat: pool, saveFleetRemoval: { context in
+        let state = AppState(api: inMemorySessionClient(pool), defaults: defaults, tailcat: pool, saveFleetRemoval: { context in
             if failSave { throw CocoaError(.fileWriteUnknown) }
             try context.save()
         })
@@ -342,7 +370,7 @@ private final class TailcatRemovalFixture {
     let defaults: UserDefaults
     var failSave = false
     var saveCount = 0
-    lazy var state = AppState(fleetSyncStore: cloud, defaults: defaults, tailcat: pool, saveFleetRemoval: { [unowned self] context in
+    lazy var state = AppState(api: inMemorySessionClient(pool), fleetSyncStore: cloud, defaults: defaults, tailcat: pool, saveFleetRemoval: { [unowned self] context in
         saveCount += 1
         XCTAssertEqual(tunnel.closeCount, 0, "Persistence must precede disconnection")
         if failSave { throw CocoaError(.fileWriteUnknown) }
@@ -370,4 +398,12 @@ private final class TailcatRemovalFixture {
 
     deinit { defaults.removePersistentDomain(forName: suite) }
     func remove() throws { try state.removeFleetInstance(instance, modelContext: context) }
+}
+
+/// Keeps removal tests off the device Keychain while exercising session cleanup.
+private func inMemorySessionClient(_ pool: TailcatTunnelPool) -> PortOSAPIClient {
+    PortOSAPIClient(
+        transport: TailcatRoutingTransport(pool: pool, direct: TailcatTestHTTPTransport()),
+        sessions: OperatorSessionFixture.store(InMemoryKeychainItemClient())
+    )
 }

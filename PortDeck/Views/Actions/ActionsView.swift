@@ -128,7 +128,7 @@ struct ActionsView: View {
                   selectedInstance?.localID == instanceID else { return }
             manifest = nil
             manifestInstanceID = nil
-            errorMessage = error.localizedDescription
+            errorMessage = error.portOSDescription(instanceName: selectedInstance?.displayName ?? "this PortOS instance")
         }
     }
 }
