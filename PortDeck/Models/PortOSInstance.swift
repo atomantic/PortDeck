@@ -96,10 +96,19 @@ final class PortOSInstance {
 
     func markFailure(_ error: Error, checkedAt: Date = .now) {
         lastCheckedAt = checkedAt
-        lastError = error.localizedDescription
-        connectionState = (error as? PortOSAPIError) == .authenticationRequired
-            ? .needsPassword
-            : .offline
+        lastError = error.portOSDescription(instanceName: displayName)
+        guard let apiError = error as? PortOSAPIError else {
+            connectionState = .offline
+            return
+        }
+        if apiError == .authenticationRequired {
+            connectionState = .needsPassword
+        } else if apiError.instanceWasReachable {
+            // A refusal is not a credential problem; keep the known state.
+            if connectionState == .checking { connectionState = .online }
+        } else {
+            connectionState = .offline
+        }
     }
 
     func apply(syncedProfile: SyncedInstanceProfile) {

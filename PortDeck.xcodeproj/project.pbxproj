@@ -20,6 +20,7 @@
 		2BEFC0778772CC706798C3BF /* TailcatTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 177CB4AC72B7FA9388E699A6 /* TailcatTransportTests.swift */; };
 		2D705B67817E5D3C0A548BC5 /* FleetRemovalFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A983807C7A402535A0E1074 /* FleetRemovalFixture.swift */; };
 		2DEEE2B6E5E8764BA6081D71 /* RemoteDesktopModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26864D4ADC4EC690C71FE2C /* RemoteDesktopModels.swift */; };
+		2F65E68390E01874DADFAAC0 /* OperatorSessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584686E2396B58F294D28688 /* OperatorSessionStoreTests.swift */; };
 		2FCA12300425B2032BD533B9 /* PaletteActionPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 637E6F7C238853530DC34070 /* PaletteActionPresentation.swift */; };
 		30D1B5F9C730E6E00D4ADBF7 /* KeychainItemClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 814A88F3536606FF6A81191C /* KeychainItemClient.swift */; };
 		30E740B8D8D24AFDDCBD46F7 /* KeychainCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FDAB0A6119E7E7638D040A3 /* KeychainCredentialStore.swift */; };
@@ -64,6 +65,7 @@
 		B2551BED40476718D0708866 /* CaptureComposerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7D33609EF87313EC8F6E2C /* CaptureComposerModel.swift */; };
 		B83C53486101E0EB7E372EA9 /* TaskComposerModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BA435007836AFD04C376A9 /* TaskComposerModelTests.swift */; };
 		BB56105ADB9E43627CB75201 /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3193777185FA502A6EE376EC /* ScreenshotTests.swift */; };
+		BB5EFE077EBFADB2F0ECA272 /* OperatorSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0B0BFE399D8609A65019DE /* OperatorSessionStore.swift */; };
 		C284DBE197D76509603799DB /* ActionArgumentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03690F5A793D3A31C884C828 /* ActionArgumentsTests.swift */; };
 		C4E0F8290CEDAA0C3950EFB1 /* AddTailcatInstanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E855A9ADBAD3D7452DAD967B /* AddTailcatInstanceView.swift */; };
 		CFB0AA279A016D118778EAFD /* CaptureComposerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9B5EC9EA3A3CED1D0DE181D /* CaptureComposerUITests.swift */; };
@@ -133,6 +135,7 @@
 		533BA6A44D7B184344EE5515 /* PortOSAPIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSAPIClientTests.swift; sourceTree = "<group>"; };
 		549A6DEBA55EB1AE159BCAFC /* FleetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetView.swift; sourceTree = "<group>"; };
 		57D2CFE90554D9616B0796AB /* DailyLogReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogReminderScheduler.swift; sourceTree = "<group>"; };
+		584686E2396B58F294D28688 /* OperatorSessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorSessionStoreTests.swift; sourceTree = "<group>"; };
 		606689402D0E38A53C08E727 /* SyncedInstanceProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedInstanceProfile.swift; sourceTree = "<group>"; };
 		628B2E2D873340C6D0FA2834 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		637E6F7C238853530DC34070 /* PaletteActionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteActionPresentation.swift; sourceTree = "<group>"; };
@@ -154,6 +157,7 @@
 		986E5FC9C6C9F4FDAC4504B9 /* PortOSInstanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSInstanceTests.swift; sourceTree = "<group>"; };
 		9FDAB0A6119E7E7638D040A3 /* KeychainCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialStore.swift; sourceTree = "<group>"; };
 		A6A3090AE0C4E1E1A0F60180 /* PortOSAPIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSAPIModels.swift; sourceTree = "<group>"; };
+		AB0B0BFE399D8609A65019DE /* OperatorSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorSessionStore.swift; sourceTree = "<group>"; };
 		B2FDD2C92374F8B702D2A168 /* ActiveInstancePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveInstancePicker.swift; sourceTree = "<group>"; };
 		B564B4DDC3A549F757F70833 /* PortOSEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSEndpoint.swift; sourceTree = "<group>"; };
 		B8A1867EA214C668B238800A /* String+FieldName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+FieldName.swift"; sourceTree = "<group>"; };
@@ -287,6 +291,7 @@
 				26944954F2285FE367F5D371 /* ICloudFleetSyncStoreTests.swift */,
 				2F2CEB20C6B541ED301A25BD /* InMemoryKeychainItemClient.swift */,
 				219DBE405D55882896587260 /* KeychainCredentialStoreTests.swift */,
+				584686E2396B58F294D28688 /* OperatorSessionStoreTests.swift */,
 				C5407640AB5FFFD230780CCF /* PaletteActionBehaviorTests.swift */,
 				D86E88594C42166D3ECB87D6 /* PaletteActionFixture.swift */,
 				533BA6A44D7B184344EE5515 /* PortOSAPIClientTests.swift */,
@@ -396,6 +401,7 @@
 				BE28A9A2AD442F01E40A543C /* ICloudFleetSyncStore.swift */,
 				9FDAB0A6119E7E7638D040A3 /* KeychainCredentialStore.swift */,
 				814A88F3536606FF6A81191C /* KeychainItemClient.swift */,
+				AB0B0BFE399D8609A65019DE /* OperatorSessionStore.swift */,
 				8123E770CAF0DF061A1B4E3E /* PortDeckAppDelegate.swift */,
 				35688402A5D83A178118FE9E /* PortOSAPIClient.swift */,
 				B564B4DDC3A549F757F70833 /* PortOSEndpoint.swift */,
@@ -544,6 +550,7 @@
 				2452C87D2461089ABE6B329C /* ICloudFleetSyncStoreTests.swift in Sources */,
 				804FE19BF322E51D845173D6 /* InMemoryKeychainItemClient.swift in Sources */,
 				E3469CC56696E38B392AFDD6 /* KeychainCredentialStoreTests.swift in Sources */,
+				2F65E68390E01874DADFAAC0 /* OperatorSessionStoreTests.swift in Sources */,
 				FEE37A3CBA4F4C752A4FCE85 /* PaletteActionBehaviorTests.swift in Sources */,
 				06D1F82A8D5257FF2A7D6ED3 /* PaletteActionFixture.swift in Sources */,
 				4713606B18A8D70DA7B763ED /* PortOSAPIClientTests.swift in Sources */,
@@ -588,6 +595,7 @@
 				ACEBE92DD9FDF9847E4B08CC /* InstanceDetailView.swift in Sources */,
 				30E740B8D8D24AFDDCBD46F7 /* KeychainCredentialStore.swift in Sources */,
 				30D1B5F9C730E6E00D4ADBF7 /* KeychainItemClient.swift in Sources */,
+				BB5EFE077EBFADB2F0ECA272 /* OperatorSessionStore.swift in Sources */,
 				FC021E6903FAC141C7EC96DE /* PaletteActionBehavior.swift in Sources */,
 				2FCA12300425B2032BD533B9 /* PaletteActionPresentation.swift in Sources */,
 				AAFAA09D64FDDEEBD3B83379 /* PortDeckApp.swift in Sources */,

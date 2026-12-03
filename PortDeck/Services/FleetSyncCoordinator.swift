@@ -5,6 +5,8 @@ import SwiftData
 struct FleetSyncCoordinator {
     let store: any FleetSyncStore
     let credentials: any CredentialStore
+    /// Device-only operator sessions are never synced, but must follow their profile out.
+    var sessions: OperatorSessionStore?
 
     func synchronize(modelContext: ModelContext) throws -> FleetSyncSummary {
         // A pairing is device-owned. Neither its capability nor its routing
@@ -32,6 +34,7 @@ struct FleetSyncCoordinator {
             if record.isDeleted {
                 if let local = localByID[record.localID], record.effectiveDate >= local.syncUpdatedAt {
                     try credentials.removePassword(for: local.localID)
+                    _ = try sessions?.removePersistedToken(for: local.baseURLString)
                     modelContext.delete(local)
                     deleted += 1
                 }
@@ -39,6 +42,9 @@ struct FleetSyncCoordinator {
             }
             if let local = localByID[record.localID] {
                 if record.updatedAt > local.syncUpdatedAt {
+                    if record.baseURLString != local.baseURLString {
+                        _ = try sessions?.removePersistedToken(for: local.baseURLString)
+                    }
                     local.apply(syncedProfile: record)
                     updated += 1
                 }

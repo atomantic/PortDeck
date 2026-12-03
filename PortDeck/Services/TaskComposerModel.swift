@@ -87,7 +87,7 @@ final class TaskComposerModel {
             return
         } catch {
             guard lookupID == requestID else { return }
-            lookupError = error.localizedDescription
+            lookupError = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
@@ -132,7 +132,7 @@ final class TaskComposerModel {
             return
         } catch {
             guard ownership.ownsRequest(submission) else { return }
-            submissionError = error.localizedDescription
+            submissionError = error.portOSDescription(instanceName: profileName)
             submissionProfileName = profileName
         }
     }

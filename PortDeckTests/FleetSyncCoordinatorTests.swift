@@ -63,6 +63,38 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(result, FleetSyncSummary(imported: 0, updated: 0, deleted: 1))
     }
 
+    func testRemoteTombstoneAndEndpointChangeDropPersistedSessions() async throws {
+        let context = try makeContext()
+        let keychain = InMemoryKeychainItemClient()
+        let sessions = OperatorSessionFixture.store(keychain)
+        let deleted = makeInstance(label: "Deleted", updatedAt: Date(timeIntervalSince1970: 100))
+        let moved = makeInstance(label: "Moved", updatedAt: Date(timeIntervalSince1970: 100))
+        deleted.baseURLString = "https://deleted.example.ts.net:5555"
+        moved.baseURLString = "https://old-endpoint.example.ts.net:5555"
+        context.insert(deleted)
+        context.insert(moved)
+        try context.save()
+        await sessions.seed("deleted-session", for: deleted.baseURLString)
+        await sessions.seed("moved-session", for: moved.baseURLString)
+        let oldEndpoint = moved.baseURLString
+
+        let remoteMove = makeInstance(localID: moved.localID, label: "Moved", updatedAt: Date(timeIntervalSince1970: 200))
+        let store = FakeFleetSyncStore(profiles: [
+            SyncedInstanceProfile(instance: deleted, deletedAt: Date(timeIntervalSince1970: 200)),
+            SyncedInstanceProfile(instance: remoteMove)
+        ])
+        let deletedEndpoint = deleted.baseURLString
+
+        _ = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore(), sessions: sessions)
+            .synchronize(modelContext: context)
+
+        XCTAssertEqual(moved.baseURLString, remoteMove.baseURLString)
+        XCTAssertNil(keychain.data(account: deletedEndpoint))
+        XCTAssertNil(keychain.data(account: oldEndpoint))
+        let payload = String(decoding: try JSONEncoder().encode(store.profiles), as: UTF8.self)
+        XCTAssertFalse(payload.contains("deleted-session") || payload.contains("moved-session"))
+    }
+
     func testNewerLocalProfileWinsAndIsUploaded() throws {
         let context = try makeContext()
         let localID = UUID()

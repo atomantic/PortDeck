@@ -271,7 +271,7 @@ struct ActionDetailView: View {
         } catch is CancellationError {
             return
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.portOSDescription(instanceName: instance.displayName)
             // A page that never arrived must not widen the window: otherwise each retry
             // at the bottom of a failing list asks for a larger one than the last.
             if paging, let key = pageSizeParameter { arguments.values[key] = previousPageSize }

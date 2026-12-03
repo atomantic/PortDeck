@@ -93,7 +93,7 @@ final class CaptureComposerModel {
             }
         } catch {
             guard ownership.ownsRequest(submission) else { return }
-            message = (error.localizedDescription, .error)
+            message = (error.portOSDescription(instanceName: profileName), .error)
         }
     }
 

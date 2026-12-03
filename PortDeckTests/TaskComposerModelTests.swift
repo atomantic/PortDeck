@@ -296,6 +296,7 @@ private actor RoutingTaskTransport: HTTPTransport {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.path == "/api/auth/login" { return OperatorSessionFixture.login(request, token: "task-session") }
         let host = request.url?.host
         let path = request.url?.path
         var status = 200

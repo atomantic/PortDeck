@@ -23,8 +23,9 @@ PortDeck is the iOS companion for PortOS defined by [PortOS issue #2678](https:/
 
 - [x] Per-instance password storage in the iOS Keychain
 - [x] Optional fleet-profile and password sync through iCloud Keychain, disabled by default
-- [x] Password-only HTTP Basic authentication for protected PortOS instances
-- [x] Passwordless tailnet-trust connections
+- [x] PortOS operator sessions from `POST /api/auth/login`, sent as `Authorization: Bearer`, for protected PortOS instances (no HTTP Basic)
+- [x] Device-only session tokens in the Keychain, never synced, renewed once after a 401 and revoked on profile removal or password/endpoint change
+- [x] Passwordless tailnet-trust connections for reads; host-control writes there ask the user to set an instance password
 - [x] User-entered HTTP and HTTPS endpoints with port 5555 defaults
 - [x] HTTP ATS support for dynamic MagicDNS/Tailscale hosts without weakening TLS validation
 

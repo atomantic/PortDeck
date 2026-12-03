@@ -85,6 +85,28 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertTrue(try fixture.rows().isEmpty)
     }
 
+    func testRemovalDeletesDeviceOnlySessionAndRevokesIt() async throws {
+        let fixture = try Fixture()
+        let key = fixture.instance.baseURLString
+        await fixture.state.api.sessions.seed("fixture-session", for: key)
+        XCTAssertNotNil(fixture.sessionKeychain.data(account: key))
+
+        try fixture.remove()
+
+        XCTAssertNil(fixture.sessionKeychain.data(account: key), "The token must leave with the profile")
+        // Revocation is best-effort and runs after persistence.
+        var attempts = 0
+        while await fixture.transport.paths.isEmpty, attempts < 200 {
+            attempts += 1
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let logout = await fixture.transport.requests.first
+        XCTAssertEqual(logout?.url?.path, "/api/auth/logout")
+        XCTAssertEqual(logout?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-session")
+        let remaining = await fixture.state.api.sessions.token(for: key)
+        XCTAssertNil(remaining)
+    }
+
     func testRemovalSelectsRemainingRowAndPreservesOtherSelection() throws {
         let fixture = try Fixture()
         let other = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: fixture.instance))
@@ -116,6 +138,8 @@ private final class Fixture {
     let events = Events()
     let cloud: RemovalCloudStore
     let credentials: RemovalCredentialStore
+    let sessionKeychain = InMemoryKeychainItemClient()
+    let transport = ScriptedTransport { _ in .init(body: #"{"ok":true}"#) }
     let state: AppState
     let suiteName = "FleetRemovalTests.\(UUID().uuidString)"
     let defaults: UserDefaults
@@ -135,7 +159,9 @@ private final class Fixture {
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.set(sync, forKey: AppState.iCloudSyncKey)
         let events = events
-        state = AppState(credentials: credentials, fleetSyncStore: cloud, defaults: defaults,
+        state = AppState(
+            api: PortOSAPIClient(transport: transport, sessions: OperatorSessionFixture.store(sessionKeychain)),
+            credentials: credentials, fleetSyncStore: cloud, defaults: defaults,
             saveFleetRemoval: { context in
                 events.values.append("save")
                 if events.failSave { throw Failure.save }

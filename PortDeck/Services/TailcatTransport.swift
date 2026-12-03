@@ -102,6 +102,8 @@ actor TailcatTunnelPool {
         drafts.removeValue(forKey: profileID)
     }
 
+    func hasDraft(for profileID: UUID) -> Bool { drafts[profileID] != nil }
+
     func discardDraft(for profileID: UUID) {
         guard drafts.removeValue(forKey: profileID) != nil else { return }
         disconnect(profileID)

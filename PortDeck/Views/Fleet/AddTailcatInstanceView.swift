@@ -107,8 +107,15 @@ struct AddTailcatInstanceView: View {
             .onChange(of: certificateHost) { invalidateVerification() }
             .onDisappear {
                 let pool = appState.tailcat
+                let api = appState.api
                 let id = profileID
-                Task { await pool.discardDraft(for: id) }
+                Task {
+                    // An unsaved draft's session is revoked while its tunnel still routes.
+                    if await pool.hasDraft(for: id) {
+                        await api.endSession(baseURL: TailcatEndpoint.make(profileID: id))?.value
+                    }
+                    await pool.discardDraft(for: id)
+                }
             }
         }
     }
@@ -139,7 +146,9 @@ struct AddTailcatInstanceView: View {
             let health = try await appState.api.discover(baseURL: baseURL)
             guard health.status == "ok" else { throw PortOSAPIError.invalidResponse }
             guard health.authRequired else { throw TailcatError.passwordRequired }
-            _ = try await appState.api.topology(baseURL: baseURL, password: password)
+            // Re-verification replaces, rather than leaks, an earlier draft session.
+            await appState.api.endSession(baseURL: baseURL)?.value
+            try await appState.api.login(baseURL: baseURL, password: password)
             guard !instances.contains(where: { health.instanceID != nil && $0.instanceID == health.instanceID }) else {
                 throw PortOSAPIError.server(status: 409, message: "This instance is already in your fleet. Remove its existing profile before pairing it through Tailcat.")
             }
@@ -168,6 +177,7 @@ struct AddTailcatInstanceView: View {
             onAdded()
         } catch {
             let original = error.localizedDescription
+            await appState.api.endSession(baseURL: TailcatEndpoint.make(profileID: profileID))?.value
             do { try await appState.tailcat.forget(profileID) }
             catch { errorMessage = "\(original) The saved private connection could not be removed: \(error.localizedDescription)"; return }
             verifiedHealth = nil

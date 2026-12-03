@@ -134,7 +134,7 @@ struct InstanceDetailView: View {
                 detailRow("Endpoint", instance.usesTailcat ? "Private Tailcat · port 5565" : instance.baseURLString, monospaced: true)
                 detailRow("Host", instance.hostname.isEmpty ? "Unknown" : instance.hostname)
                 detailRow("Version", instance.version.map { "v\($0)" } ?? "Unknown")
-                detailRow("Authentication", instance.authRequired ? "HTTP Basic · Keychain" : "Tailnet trust")
+                detailRow("Authentication", instance.authRequired ? "Operator session · Keychain" : "Tailnet trust")
                 if let id = instance.instanceID { detailRow("Instance ID", id, monospaced: true) }
                 if let date = instance.lastReachableAt {
                     detailRow("Last reached", date.formatted(date: .abbreviated, time: .shortened))
@@ -303,7 +303,7 @@ struct InstanceDetailView: View {
             return
         } catch {
             instance.markFailure(error)
-            message = error.localizedDescription
+            message = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
@@ -319,7 +319,7 @@ struct InstanceDetailView: View {
             remoteDesktopMessage = "Update PortOS on this machine to add remote desktop support."
         } catch {
             remoteDesktopStatus = nil
-            remoteDesktopMessage = "Remote desktop status is unavailable: \(error.localizedDescription)"
+            remoteDesktopMessage = "Remote desktop status is unavailable: \(error.portOSDescription(instanceName: instance.displayName))"
         }
     }
 
@@ -341,7 +341,7 @@ struct InstanceDetailView: View {
                 tunnelToken: route?.token
             )
         } catch {
-            remoteDesktopMessage = error.localizedDescription
+            remoteDesktopMessage = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
@@ -360,7 +360,7 @@ struct InstanceDetailView: View {
             }
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {
-            message = error.localizedDescription
+            message = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
@@ -381,7 +381,7 @@ struct InstanceDetailView: View {
             )
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {
-            message = error.localizedDescription
+            message = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
@@ -397,7 +397,7 @@ struct InstanceDetailView: View {
             _ = try await appState.api.removePeer(peerID: peer.id, baseURL: baseURL, password: password)
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {
-            message = error.localizedDescription
+            message = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
