@@ -152,6 +152,28 @@ Do not run `deploy.sh` concurrently with hosted deployment: choose one delivery
 route for a release. The local workflow remains available for manual releases;
 its post-upload bookkeeping commit uses `[skip ci]` to prevent a second upload.
 
+### CI signing identity
+
+Hosted deployment archives with automatic signing, which needs a persistent
+Apple Development identity on the runner. Without one, every run asks Apple to
+mint a new certificate and the team eventually hits Apple's certificate limit
+(issue #51). The `cd` job therefore imports a dedicated identity into a temporary
+keychain before archiving and deletes it afterward. Two repository secrets are required:
+
+- `BUILD_CERTIFICATE_BASE64`: base64 of the `.p12` (`base64 -i ci-dev.p12 | pbcopy`).
+- `P12_PASSWORD`: the password used when exporting the `.p12`.
+
+The job fails early with a job-summary note naming whichever secret is empty.
+
+One-time operator setup:
+
+1. At developer.apple.com, Certificates, revoke the stale `Apple Development: Created via API` certificates left by earlier CI runs. Keep certificates owned by people.
+2. Create one Apple Development certificate dedicated to CI, then export it with its private key as a `.p12` from Keychain Access.
+3. Add the two secrets above, then run the workflow from the Actions tab (`workflow_dispatch` on `main`) to redeliver without a placeholder commit.
+
+Apple Development certificates expire after one year. Rotate yearly: create a new
+CI certificate, export it, update both secrets, and revoke the old certificate.
+
 Hosted upload explicitly uses the same `altool` protocol as `deploy.sh`. The action
 uploads once; the following read-only step checks Apple processing. This avoids
 the action's optional Test Information/metadata-management preflight and does not
