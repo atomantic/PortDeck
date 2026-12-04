@@ -272,7 +272,14 @@ struct PortOSAPIClient: Sendable {
     }
 
     func paletteManifest(baseURL: URL, password: String?) async throws -> PaletteManifest {
-        try await request(baseURL: baseURL, path: "/api/palette/manifest", password: password)
+        // `actionsOnly=1` skips the ~80 KB `nav` list PortDeck never decodes. Servers
+        // older than PortOS #17007 ignore it and return the full manifest, which still decodes.
+        try await request(
+            baseURL: baseURL,
+            path: "/api/palette/manifest",
+            queryItems: [URLQueryItem(name: "actionsOnly", value: "1")],
+            password: password
+        )
     }
 
     func invokeAction(
@@ -431,11 +438,12 @@ struct PortOSAPIClient: Sendable {
     private func request<Response: Decodable>(
         baseURL: URL,
         path: String,
+        queryItems: [URLQueryItem]? = nil,
         method: String = "GET",
         password: String? = nil,
         body: Data? = nil
     ) async throws -> Response {
-        let url = try makeURL(baseURL: baseURL, path: path)
+        let url = try makeURL(baseURL: baseURL, path: path, queryItems: queryItems)
         guard let password, !password.isEmpty else {
             let request = makeRequest(url: url, method: method, body: body, token: nil)
             return try decode(try await send(request, passwordFree: true))
@@ -540,11 +548,12 @@ struct PortOSAPIClient: Sendable {
         }
     }
 
-    private func makeURL(baseURL: URL, path: String) throws -> URL {
+    private func makeURL(baseURL: URL, path: String, queryItems: [URLQueryItem]? = nil) throws -> URL {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw PortOSAPIError.invalidResponse
         }
         components.path = path
+        if let queryItems { components.queryItems = queryItems }
         guard let url = components.url else { throw PortOSAPIError.invalidResponse }
         return url
     }

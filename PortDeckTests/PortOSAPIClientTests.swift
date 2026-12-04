@@ -44,6 +44,34 @@ final class PortOSAPIClientTests: XCTestCase {
         XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer session-token")
     }
 
+    func testPaletteManifestRequestsActionsOnlyAndOtherRequestsHaveNoQuery() async throws {
+        let manifestTransport = MockTransport(statusCode: 200, body: "{ \"actions\": [] }")
+        _ = try await PortOSAPIClient(transport: manifestTransport).paletteManifest(baseURL: baseURL, password: nil)
+        let manifestRequest = try await XCTUnwrapAsync(await manifestTransport.capturedRequest)
+        XCTAssertEqual(manifestRequest.url?.absoluteString, "https://studio.tail123.ts.net:5555/api/palette/manifest?actionsOnly=1")
+
+        let topologyTransport = MockTransport(statusCode: 200, body: "{ \"self\": null, \"peers\": [] }")
+        _ = try await PortOSAPIClient(transport: topologyTransport).topology(baseURL: baseURL, password: nil)
+        let topologyRequest = try await XCTUnwrapAsync(await topologyTransport.capturedRequest)
+        XCTAssertNil(topologyRequest.url?.query)
+        XCTAssertFalse(topologyRequest.url!.absoluteString.contains("?"))
+    }
+
+    func testActionsOnlyAndLegacyFullManifestsDecodeToTheSameActions() async throws {
+        let actions = """
+        [{ "id": "brain_capture", "label": "Capture", "section": "Brain", "description": "Save a thought",
+           "parameters": { "type": "object", "properties": {}, "required": [] } }]
+        """
+        let actionsOnly = MockTransport(statusCode: 200, body: "{ \"actions\": \(actions) }")
+        let legacy = MockTransport(statusCode: 200, body: """
+        { "nav": [{ "id": "nav.home", "label": "Home", "path": "/" }], "actions": \(actions) }
+        """)
+        let trimmed = try await PortOSAPIClient(transport: actionsOnly).paletteManifest(baseURL: baseURL, password: nil)
+        let full = try await PortOSAPIClient(transport: legacy).paletteManifest(baseURL: baseURL, password: nil)
+        XCTAssertEqual(trimmed.actions.map(\.id), ["brain_capture"])
+        XCTAssertEqual(trimmed.actions, full.actions)
+    }
+
     func testUnauthorizedResponseMapsToCredentialError() async {
         let transport = MockTransport(statusCode: 401, body: "{ \"error\": \"Unauthorized\" }")
         do {

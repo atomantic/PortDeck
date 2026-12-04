@@ -125,6 +125,23 @@ final class TailcatTransportTests: XCTestCase {
         XCTAssertEqual(tunnel.closeCount, 1)
     }
 
+    func testRoutingPreservesQueryItems() async throws {
+        let (pool, _, _) = makePool()
+        let id = UUID()
+        _ = try await pool.stage(testConnection, for: id)
+        let direct = TailcatTestHTTPTransport()
+        let transport = TailcatRoutingTransport(pool: pool, direct: direct)
+        var url = TailcatEndpoint.make(profileID: id)
+        url.append(path: "/api/palette/manifest")
+        url.append(queryItems: [URLQueryItem(name: "actionsOnly", value: "1")])
+        _ = try await transport.data(for: URLRequest(url: url))
+        let routed = try XCTUnwrap(direct.lastRequest)
+        XCTAssertEqual(routed.url?.host, "127.0.0.1")
+        XCTAssertEqual(routed.url?.path, "/api/palette/manifest")
+        XCTAssertEqual(routed.url?.query, "actionsOnly=1")
+        await pool.discardDraft(for: id)
+    }
+
     func testClientSessionLoginAndBearerSurviveTheTailcatRouteRewrite() async throws {
         let (pool, _, tunnel) = makePool()
         let id = UUID()
