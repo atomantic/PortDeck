@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import os
 
 /// Device-only Keychain items for PortOS operator-session tokens. A token is a
 /// bearer credential for one server: it is never synchronizable and never part
@@ -56,18 +57,51 @@ struct OperatorSessionKeychain: Sendable {
 /// PortOS operator sessions, keyed by the profile's `baseURLString` (unique per
 /// fleet entry). Persisting the token avoids opening a new 30-day server session
 /// on every cold launch; without a Keychain the store is memory-only.
-actor OperatorSessionStore {
-    nonisolated let keychain: OperatorSessionKeychain?
-    private var tokens: [String: String] = [:]
-    private var logins: [String: PendingLogin] = [:]
+final class OperatorSessionStore: Sendable {
+    // Fleet cleanup is synchronous. Serialize its Keychain deletion with the
+    // cache and login commits so a late completion cannot restore the token.
+    // No lock is held across an await.
+    private let state: OSAllocatedUnfairLock<State>
 
-    private struct PendingLogin {
+    private struct PendingLogin: Sendable {
         let id: UUID
         let task: Task<String, Error>
     }
 
+    private struct State: Sendable {
+        let keychain: OperatorSessionKeychain?
+        var tokens: [String: String] = [:]
+        var logins: [String: PendingLogin] = [:]
+
+        mutating func token(for key: String) -> String? {
+            if let token = tokens[key] { return token }
+            // An unreadable item only costs a fresh login.
+            guard let token = try? keychain?.token(for: key), !token.isEmpty else { return nil }
+            tokens[key] = token
+            return token
+        }
+
+        mutating func store(_ token: String, for key: String) {
+            tokens[key] = token
+            // Memory still carries the session for this launch if the Keychain refuses it.
+            try? keychain?.setToken(token, for: key)
+        }
+
+        mutating func remove(for key: String, requireDeletion: Bool) throws -> String? {
+            let current = token(for: key)
+            do {
+                try keychain?.removeToken(for: key)
+            } catch {
+                if requireDeletion { throw error }
+            }
+            logins[key] = nil
+            tokens[key] = nil
+            return current
+        }
+    }
+
     init(keychain: OperatorSessionKeychain? = nil) {
-        self.keychain = keychain
+        state = OSAllocatedUnfairLock(initialState: State(keychain: keychain))
     }
 
     /// The app's persistent store, backed by the device Keychain.
@@ -75,62 +109,54 @@ actor OperatorSessionStore {
         OperatorSessionStore(keychain: OperatorSessionKeychain(client: SystemKeychainItemClient()))
     }
 
-    func token(for key: String) -> String? {
-        if let token = tokens[key] { return token }
-        // An unreadable item only costs a fresh login; it must not block requests.
-        guard let token = (try? keychain?.token(for: key)) ?? nil, !token.isEmpty else { return nil }
-        tokens[key] = token
-        return token
+    func token(for key: String) async -> String? {
+        state.withLock { $0.token(for: key) }
     }
 
     /// Runs `perform` at most once at a time per profile; concurrent callers share
-    /// its result. A login superseded by `seed` or `remove` is never stored.
+    /// its result. A login superseded by `seed` or removal is never stored.
     func login(for key: String, using perform: @escaping @Sendable () async throws -> String) async throws -> String {
-        if let pending = logins[key] { return try await pending.task.value }
-        let pending = PendingLogin(id: UUID(), task: Task { try await perform() })
-        logins[key] = pending
-        defer { if logins[key]?.id == pending.id { logins[key] = nil } }
-        let token = try await pending.task.value
-        if logins[key]?.id == pending.id { store(token, for: key) }
-        return token
+        let pending = state.withLock { state in
+            if let pending = state.logins[key] { return pending }
+            let pending = PendingLogin(id: UUID(), task: Task { try await perform() })
+            state.logins[key] = pending
+            return pending
+        }
+        let result = await pending.task.result
+        state.withLock { state in
+            guard state.logins[key]?.id == pending.id else { return }
+            state.logins[key] = nil
+            if case .success(let token) = result { state.store(token, for: key) }
+        }
+        return try result.get()
     }
 
     /// Stores a session obtained by an explicit, validated login.
-    func seed(_ token: String, for key: String) {
-        logins[key] = nil
-        store(token, for: key)
+    func seed(_ token: String, for key: String) async {
+        state.withLock { state in
+            state.logins[key] = nil
+            state.store(token, for: key)
+        }
     }
 
-    /// Drops `token` only while it is current, so a late 401 from an older
-    /// session cannot discard a newer one.
-    func invalidate(_ token: String, for key: String) {
-        guard self.token(for: key) == token else { return }
-        tokens[key] = nil
-        try? keychain?.removeToken(for: key)
+    /// A late 401 from an older session must not discard a newer one.
+    func invalidate(_ token: String, for key: String) async {
+        state.withLock { state in
+            guard state.token(for: key) == token else { return }
+            state.tokens[key] = nil
+            try? state.keychain?.removeToken(for: key)
+        }
     }
 
     /// Forgets the profile's session and returns its token so it can be revoked.
     @discardableResult
-    func remove(for key: String) -> String? {
-        let token = self.token(for: key)
-        logins[key] = nil
-        tokens[key] = nil
-        try? keychain?.removeToken(for: key)
-        return token
+    func remove(for key: String) async -> String? {
+        try? state.withLock { try $0.remove(for: key, requireDeletion: false) }
     }
 
-    /// Synchronous removal of the persisted token for secure-state cleanup paths
-    /// that cannot await. Returns the token so it can still be revoked.
-    nonisolated func removePersistedToken(for key: String) throws -> String? {
-        guard let keychain else { return nil }
-        let token = try? keychain.token(for: key)
-        try keychain.removeToken(for: key)
-        return token ?? nil
-    }
-
-    private func store(_ token: String, for key: String) {
-        tokens[key] = token
-        // Memory still carries the session for this launch if the Keychain refuses it.
-        try? keychain?.setToken(token, for: key)
+    /// Fleet cleanup must also invalidate in-memory sessions and pending logins.
+    /// If Keychain deletion fails, the caller can abort the profile change.
+    func removePersistedToken(for key: String) throws -> String? {
+        try state.withLock { try $0.remove(for: key, requireDeletion: true) }
     }
 }
