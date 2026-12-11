@@ -35,7 +35,7 @@ struct CaptureView: View {
             .background(Color.portCanvas)
             .navigationTitle("Capture")
             .onChange(of: dictation.transcript) {
-                composer.receiveTranscript(dictation.transcript)
+                if let transcript = dictation.transcript { composer.receiveTranscript(transcript) }
             }
             .onChange(of: captureSelection, initial: true) { _, selection in
                 composer.selection = selection
@@ -77,6 +77,7 @@ struct CaptureView: View {
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $composer.text)
                         .scrollContentBackground(.hidden)
+                        .disabled(dictation.isStarting || dictation.isRecording)
                         .padding(8)
                         .frame(minHeight: 210)
                         .background(Color.portCanvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -102,6 +103,7 @@ struct CaptureView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(dictation.isStarting)
                     .tint(dictation.isRecording ? .portOffline : .portAccent)
 
                     Button {

@@ -12,8 +12,11 @@ final class DictationController {
     private var task: SFSpeechRecognitionTask?
     private var initialText = ""
     private var hasInputTap = false
+    private var sessionID: UUID?
+    private var audioSessionActive = false
+    var isStarting: Bool { sessionID != nil && !isRecording }
 
-    var transcript = ""
+    private(set) var transcript: String?
     var isRecording = false
     var errorMessage: String?
 
@@ -24,15 +27,22 @@ final class DictationController {
 
     func start(initialText: String) async {
         stop()
+        let id = UUID()
+        sessionID = id
+        defer { if sessionID == id && !isRecording { sessionID = nil } }
         errorMessage = nil
+        transcript = nil
         self.initialText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
-        transcript = self.initialText
 
-        guard await requestSpeechAuthorization() else {
+        let speechAllowed = await requestSpeechAuthorization()
+        guard sessionID == id, !Task.isCancelled else { return }
+        guard speechAllowed else {
             errorMessage = "Speech Recognition permission is required for dictation."
             return
         }
-        guard await requestMicrophoneAuthorization() else {
+        let microphoneAllowed = await requestMicrophoneAuthorization()
+        guard sessionID == id, !Task.isCancelled else { return }
+        guard microphoneAllowed else {
             errorMessage = "Microphone permission is required for dictation."
             return
         }
@@ -47,8 +57,9 @@ final class DictationController {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            try session.setCategory(.record, mode: .measurement)
+            try session.setActive(true)
+            audioSessionActive = true
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -57,6 +68,11 @@ final class DictationController {
 
             let input = audioEngine.inputNode
             let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                errorMessage = "No microphone input is available."
+                stop()
+                return
+            }
             input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak request] buffer, _ in
                 request?.append(buffer)
             }
@@ -67,7 +83,7 @@ final class DictationController {
 
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.sessionID == id else { return }
                     if let result {
                         let spoken = result.bestTranscription.formattedString
                         self.transcript = self.initialText.isEmpty ? spoken : "\(self.initialText) \(spoken)"
@@ -86,6 +102,8 @@ final class DictationController {
     }
 
     func stop() {
+        // Invalidate both suspended permission prompts and late recognition callbacks.
+        sessionID = nil
         if audioEngine.isRunning { audioEngine.stop() }
         if hasInputTap {
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -96,7 +114,10 @@ final class DictationController {
         request = nil
         task = nil
         isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if audioSessionActive {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            audioSessionActive = false
+        }
     }
 
     private func requestSpeechAuthorization() async -> Bool {
