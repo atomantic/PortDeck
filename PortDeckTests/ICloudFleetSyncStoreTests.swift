@@ -137,6 +137,95 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         }
     }
 
+    func testUnchangedSyncDoesNotWriteAndEditingOneProfileOnlyUpdatesItsItem() throws {
+        let context = try makeContext()
+        let client = InMemoryKeychainItemClient()
+        let coordinator = FleetSyncCoordinator(store: makeStore(client), credentials: TrackingCredentials())
+        let first = makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 100.123))
+        let second = makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 101.456))
+        context.insert(first)
+        context.insert(second)
+        _ = try coordinator.synchronize(modelContext: context)
+        let baseline = client.calls.count
+        first.apply(health: PortOSHealth(status: "ok", hostname: "fresh", name: "Live", authRequired: true))
+        _ = try coordinator.synchronize(modelContext: context)
+        XCTAssertTrue(client.calls.dropFirst(baseline).allSatisfy { $0.operation == .read })
+
+        second.localLabel = "Changed"
+        second.markSyncMetadataChanged()
+        _ = try coordinator.synchronize(modelContext: context)
+        let writes = client.calls.dropFirst(baseline).filter { $0.operation != .read }
+        XCTAssertEqual(writes.map(\.operation), [.update])
+        XCTAssertEqual(writes.first?.query[kSecAttrAccount as String] as? String, second.localID.uuidString)
+    }
+
+    func testEqualTimestampDeletionSurvivesStaleSaveAndRemovesLocalRow() throws {
+        let context = try makeContext()
+        let store = makeStore(InMemoryKeychainItemClient())
+        let date = Date(timeIntervalSinceReferenceDate: 123)
+        let local = makeInstance(updatedAt: date)
+        context.insert(local)
+        try context.save()
+        let stale = SyncedInstanceProfile(instance: local)
+        try store.saveProfiles([SyncedInstanceProfile(instance: local, deletedAt: date)])
+        try store.saveProfiles([stale])
+        let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
+        XCTAssertEqual(try coordinator.synchronize(modelContext: context).deleted, 1)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
+        XCTAssertEqual(try store.loadProfiles().first?.deletedAt, date)
+    }
+
+    func testDeletionOnSlowerDeviceWinsAgainstFutureRemoteEdit() throws {
+        let store = makeStore(InMemoryKeychainItemClient())
+        let local = makeInstance(updatedAt: .now)
+        let future = local.syncUpdatedAt.addingTimeInterval(86_400)
+        let remote = makeInstance(localID: local.localID, updatedAt: future, label: "Faster device")
+        try store.saveProfiles([SyncedInstanceProfile(instance: remote)])
+
+        try FleetSyncCoordinator(store: store, credentials: TrackingCredentials()).recordDeletion(local)
+        let deletedAt = try XCTUnwrap(store.loadProfiles().first?.deletedAt)
+        XCTAssertGreaterThanOrEqual(deletedAt, future)
+
+        let otherContext = try makeContext()
+        otherContext.insert(remote)
+        try otherContext.save()
+        let other = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
+        XCTAssertEqual(try other.synchronize(modelContext: otherContext).deleted, 1)
+        XCTAssertEqual(try other.synchronize(modelContext: otherContext), .noChanges)
+        XCTAssertEqual(try otherContext.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
+        XCTAssertEqual(try store.loadProfiles().first?.deletedAt, deletedAt)
+    }
+
+    func testLegacyTombstoneWinsEqualTimeTieRegardlessOfKeychainOrder() throws {
+        let id = UUID().uuidString
+        let live = legacyJSON(id: id)
+        let tombstone = legacyJSON(id: id, deletedAt: "\"2001-01-01T00:00:10Z\"")
+        let items = [(id, live), ("fleet-index-v1", "[\(tombstone)]")]
+        for order in [items, Array(items.reversed())] {
+            let client = InMemoryKeychainItemClient()
+            for (account, json) in order {
+                client.seed(service: service, account: account, data: Data(json.utf8))
+            }
+            let store = makeStore(client)
+            let profiles = try store.loadProfiles()
+            XCTAssertEqual(profiles.count, 1)
+            XCTAssertEqual(profiles.first?.deletedAt, Date(timeIntervalSinceReferenceDate: 10))
+            try store.saveProfiles(profiles)
+            XCTAssertNil(client.data(account: "fleet-index-v1"))
+            XCTAssertEqual(try store.loadProfiles(), profiles)
+        }
+    }
+
+    func testPartialSaveDoesNotDiscardUnmigratedLegacyItems() throws {
+        let client = InMemoryKeychainItemClient()
+        let json = legacyJSON(id: UUID().uuidString)
+        client.seed(service: service, account: "fleet-index-v1", data: Data("[\(json)]".utf8))
+        let store = makeStore(client)
+        try store.saveProfiles([SyncedInstanceProfile(instance: makeInstance(updatedAt: .now))])
+        XCTAssertEqual(try store.loadProfiles().count, 2)
+        XCTAssertNotNil(client.data(account: "fleet-index-v1"))
+    }
+
     private func makeStore(_ keychain: InMemoryKeychainItemClient) -> ICloudFleetSyncStore {
         ICloudFleetSyncStore(service: service, keychain: keychain)
     }
