@@ -14,8 +14,9 @@ struct FleetView: View {
 
     private var orderedInstances: [PortOSInstance] {
         instances.sorted {
-            if $0.localID == appState.selectedInstanceID { return true }
-            if $1.localID == appState.selectedInstanceID { return false }
+            let firstSelected = $0.localID == appState.selectedInstanceID
+            let secondSelected = $1.localID == appState.selectedInstanceID
+            if firstSelected != secondSelected { return firstSelected }
             return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
     }

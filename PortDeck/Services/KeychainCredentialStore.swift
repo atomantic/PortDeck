@@ -6,6 +6,12 @@ protocol CredentialStore: Sendable {
     func setPassword(_ password: String, for instanceID: UUID) throws
     func removePassword(for instanceID: UUID) throws
     func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws
+    func discardDeviceFallback(for instanceID: UUID) throws
+}
+
+extension CredentialStore {
+    // Single-namespace stores have no fallback copy.
+    func discardDeviceFallback(for instanceID: UUID) throws {}
 }
 
 enum CredentialStoreError: LocalizedError {
@@ -59,6 +65,10 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     func removePassword(for instanceID: UUID) throws {
         try deletePassword(for: instanceID, synchronizable: false)
         if iCloudEnabled() { try deletePassword(for: instanceID, synchronizable: true) }
+    }
+
+    func discardDeviceFallback(for instanceID: UUID) throws {
+        try deletePassword(for: instanceID, synchronizable: false)
     }
 
     func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws {

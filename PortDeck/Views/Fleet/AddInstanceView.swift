@@ -118,24 +118,34 @@ struct AddInstanceView: View {
                     .disabled(isWorking || host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(16)
+                .disabled(isWorking)
             }
             .background(Color.portCanvas)
             .navigationTitle("Add Instance")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isWorking) } }
             .interactiveDismissDisabled(isWorking)
             .sheet(isPresented: $showingTailcat) {
                 AddTailcatInstanceView { dismiss() }
             }
             .onAppear { focusedField = .host }
-            .onChange(of: scheme) { health = nil; discoveredURL = nil }
-            .onChange(of: host) { health = nil; discoveredURL = nil }
-            .onChange(of: port) { health = nil; discoveredURL = nil }
+            .onChange(of: scheme) { resetDiscovery() }
+            .onChange(of: host) { resetDiscovery() }
+            .onChange(of: port) { resetDiscovery() }
         }
+    }
+
+    private func resetDiscovery() {
+        health = nil
+        discoveredURL = nil
+        password = ""
+        requiresPassword = false
+        errorMessage = nil
     }
 
     @MainActor
     private func discover() async {
+        guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
@@ -158,6 +168,7 @@ struct AddInstanceView: View {
     @MainActor
     private func addInstance() async {
         guard let health, let discoveredURL else { return }
+        guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
@@ -190,7 +201,7 @@ struct AddInstanceView: View {
             if requiresPassword { try appState.credentials.setPassword(password, for: instance.localID) }
             modelContext.insert(instance)
             try modelContext.save()
-            _ = try? appState.synchronizeFleet(modelContext: modelContext)
+            appState.syncFleetIfEnabled(modelContext: modelContext)
             appState.select(instance)
             dismiss()
         } catch {

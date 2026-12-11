@@ -21,17 +21,29 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
     ) {
         self.keychain = keychain
         self.service = service
+        encoder.outputFormatting = .sortedKeys
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
     }
 
     func loadProfiles() throws -> [SyncedInstanceProfile] {
+        Array(try readFleet().profiles.values)
+    }
+
+    private struct Fleet {
+        var profiles: [UUID: SyncedInstanceProfile] = [:]
+        var individualItems: [UUID: Data] = [:]
+        var legacyIDs: Set<UUID> = []
+        var hasLegacyIndex = false
+    }
+
+    private func readFleet() throws -> Fleet {
         var query = serviceQuery
         query[kSecReturnAttributes as String] = true
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         let (status, item) = keychain.copyMatching(query)
-        if status == errSecItemNotFound { return [] }
+        if status == errSecItemNotFound { return Fleet() }
         guard status == errSecSuccess else { throw CredentialStoreError.keychain(status) }
 
         let rawItems: [[String: Any]]
@@ -43,29 +55,41 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
             throw CredentialStoreError.invalidData
         }
 
-        var profilesByID: [UUID: SyncedInstanceProfile] = [:]
+        var fleet = Fleet()
         for rawItem in rawItems {
             guard let data = rawItem[kSecValueData as String] as? Data else {
                 throw CredentialStoreError.invalidData
             }
             if let profile = try? decoder.decode(SyncedInstanceProfile.self, from: data) {
-                merge(profile, into: &profilesByID)
+                fleet.individualItems[profile.localID] = data
+                merge(profile, into: &fleet.profiles)
                 continue
             }
             // Migrate the short-lived fleet-index format used by early development builds.
             if let legacyProfiles = try? decoder.decode([SyncedInstanceProfile].self, from: data) {
-                for profile in legacyProfiles { merge(profile, into: &profilesByID) }
+                fleet.hasLegacyIndex = true
+                fleet.legacyIDs.formUnion(legacyProfiles.map(\.localID))
+                for profile in legacyProfiles { merge(profile, into: &fleet.profiles) }
                 continue
             }
             throw CredentialStoreError.invalidData
         }
-        return Array(profilesByID.values)
+        return fleet
     }
 
     func saveProfiles(_ profiles: [SyncedInstanceProfile]) throws {
+        // Keychain can change while SwiftData is applying a merge. Recheck once
+        // for the batch so an older snapshot cannot overwrite a newer arrival.
+        let current = try readFleet()
+        var unmigrated = current.legacyIDs
         for profile in profiles {
-            try save(profile)
+            if let existing = current.profiles[profile.localID], existing.supersedes(profile) { continue }
+            unmigrated.remove(profile.localID)
+            let data = try encoder.encode(profile)
+            guard current.individualItems[profile.localID] != data else { continue }
+            try save(data, account: profile.localID.uuidString)
         }
+        guard current.hasLegacyIndex, unmigrated.isEmpty else { return }
 
         // Once every profile has its own item, the old all-fleet blob is redundant.
         let legacyDeleteStatus = keychain.delete(profileQuery(account: legacyIndexAccount))
@@ -74,9 +98,8 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
         }
     }
 
-    private func save(_ profile: SyncedInstanceProfile) throws {
-        let data = try encoder.encode(profile)
-        let query = profileQuery(account: profile.localID.uuidString)
+    private func save(_ data: Data, account: String) throws {
+        let query = profileQuery(account: account)
         let updateStatus = keychain.update(query, attributes: [kSecValueData as String: data])
         if updateStatus == errSecSuccess { return }
         guard updateStatus == errSecItemNotFound else { throw CredentialStoreError.keychain(updateStatus) }
@@ -92,7 +115,7 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
         _ profile: SyncedInstanceProfile,
         into profilesByID: inout [UUID: SyncedInstanceProfile]
     ) {
-        if let existing = profilesByID[profile.localID], existing.effectiveDate > profile.effectiveDate {
+        if let existing = profilesByID[profile.localID], !profile.supersedes(existing) {
             return
         }
         profilesByID[profile.localID] = profile

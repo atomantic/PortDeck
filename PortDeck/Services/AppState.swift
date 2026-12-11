@@ -42,6 +42,7 @@ final class AppState {
     let isOfflineDemo: Bool
     let tailcat: TailcatTunnelPool
     private(set) var iCloudSyncEnabled: Bool
+    private(set) var fleetSyncError: String?
     private let fleetSyncCoordinator: FleetSyncCoordinator
     private let dailyLogReminders: any DailyLogReminderScheduling
     @ObservationIgnored private var dailyLogReminderUpdateInProgress = false
@@ -82,7 +83,7 @@ final class AppState {
         fleetSyncCoordinator = FleetSyncCoordinator(
             store: fleetSyncStore,
             credentials: self.credentials,
-            sessions: self.api.sessions
+            api: self.api
         )
         if let value = defaults.string(forKey: Self.selectedInstanceKey) {
             selectedInstanceID = UUID(uuidString: value)
@@ -168,30 +169,45 @@ final class AppState {
     }
 
     func setICloudSyncEnabled(_ enabled: Bool, modelContext: ModelContext) throws -> FleetSyncSummary {
-        let instances = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
-        try credentials.migratePasswords(for: instances.filter { !$0.usesTailcat }.map(\.localID), toICloud: enabled)
-
-        let previous = iCloudSyncEnabled
+        if enabled == iCloudSyncEnabled { return try synchronizeFleet(modelContext: modelContext) }
+        if !enabled {
+            let instances = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
+            try credentials.migratePasswords(for: instances.filter { !$0.usesTailcat }.map(\.localID), toICloud: false)
+        }
         iCloudSyncEnabled = enabled
         defaults.set(enabled, forKey: Self.iCloudSyncKey)
-        guard enabled else { return .noChanges }
+        guard enabled else {
+            fleetSyncError = nil
+            return .noChanges
+        }
 
         do {
-            let result = try fleetSyncCoordinator.synchronize(modelContext: modelContext)
-            try reconcileSelectedInstance(modelContext: modelContext)
-            return result
+            return try synchronizeFleet(modelContext: modelContext, optingIn: true)
         } catch {
-            iCloudSyncEnabled = previous
-            defaults.set(previous, forKey: Self.iCloudSyncKey)
+            fleetSyncError = nil
+            iCloudSyncEnabled = false
+            defaults.set(false, forKey: Self.iCloudSyncKey)
             throw error
         }
     }
 
-    func synchronizeFleet(modelContext: ModelContext) throws -> FleetSyncSummary {
+    func synchronizeFleet(modelContext: ModelContext, optingIn: Bool = false) throws -> FleetSyncSummary {
         guard iCloudSyncEnabled else { return .noChanges }
-        let result = try fleetSyncCoordinator.synchronize(modelContext: modelContext)
-        try reconcileSelectedInstance(modelContext: modelContext)
-        return result
+        do {
+            let result = try fleetSyncCoordinator.synchronize(modelContext: modelContext, optingIn: optingIn)
+            try reconcileSelectedInstance(modelContext: modelContext)
+            fleetSyncError = nil
+            return result
+        } catch {
+            fleetSyncError = "iCloud fleet sync failed: \(error.localizedDescription)"
+            throw error
+        }
+    }
+
+    /// A failed background sync must not turn a successful local edit into a
+    /// failed save. Fleet shows the error independently of server reachability.
+    func syncFleetIfEnabled(modelContext: ModelContext) {
+        _ = try? synchronizeFleet(modelContext: modelContext)
     }
 
     func recordFleetDeletion(_ instance: PortOSInstance) throws {
@@ -226,8 +242,7 @@ final class AppState {
             selectedInstanceID = remaining.first?.localID
         }
         if let sessionURL {
-            let api = api
-            Task { await api.endSession(baseURL: sessionURL, knownToken: revokedSession) }
+            api.revokeSession(baseURL: sessionURL, token: revokedSession)
         }
         secureRemoval.disconnectAfterPersistence()
     }

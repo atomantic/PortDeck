@@ -85,12 +85,19 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         ])
         let deletedEndpoint = deleted.baseURLString
 
-        _ = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore(), sessions: sessions)
+        let api = PortOSAPIClient(transport: ScriptedTransport { _ in .init() }, sessions: sessions)
+        _ = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore(), api: api)
             .synchronize(modelContext: context)
 
         XCTAssertEqual(moved.baseURLString, remoteMove.baseURLString)
         XCTAssertNil(keychain.data(account: deletedEndpoint))
         XCTAssertNil(keychain.data(account: oldEndpoint))
+        let deletedToken = await sessions.token(for: deletedEndpoint)
+        let movedToken = await sessions.token(for: oldEndpoint)
+        XCTAssertNil(deletedToken)
+        XCTAssertNil(movedToken)
+        XCTAssertEqual(moved.connectionState, .unknown)
+        XCTAssertNil(moved.lastReachableAt)
         let payload = String(decoding: try JSONEncoder().encode(store.profiles), as: UTF8.self)
         XCTAssertFalse(payload.contains("deleted-session") || payload.contains("moved-session"))
     }

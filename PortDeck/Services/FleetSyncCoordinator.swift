@@ -6,9 +6,9 @@ struct FleetSyncCoordinator {
     let store: any FleetSyncStore
     let credentials: any CredentialStore
     /// Device-only operator sessions are never synced, but must follow their profile out.
-    var sessions: OperatorSessionStore?
+    var api: PortOSAPIClient?
 
-    func synchronize(modelContext: ModelContext) throws -> FleetSyncSummary {
+    func synchronize(modelContext: ModelContext, optingIn: Bool = false) throws -> FleetSyncSummary {
         // A pairing is device-owned. Neither its capability nor its routing
         // placeholder should be offered to another device through fleet sync.
         let allLocalInstances = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
@@ -21,9 +21,20 @@ struct FleetSyncCoordinator {
             return !TailcatEndpoint.isTailcat(url)
         }.map { ($0.localID, $0) })
 
+        if optingIn {
+            // Decide which profile owns the password before publishing local
+            // copies. A phone rejoining sync may have an obsolete password.
+            let uploadIDs = localInstances.compactMap { instance -> UUID? in
+                if let remote = winners[instance.localID],
+                   remote.supersedes(SyncedInstanceProfile(instance: instance)) { return nil }
+                return instance.localID
+            }
+            try credentials.migratePasswords(for: uploadIDs, toICloud: true)
+        }
+
         for instance in localInstances {
             let local = SyncedInstanceProfile(instance: instance)
-            if let remote = winners[instance.localID], remote.effectiveDate > local.effectiveDate { continue }
+            if let remote = winners[instance.localID], !local.supersedes(remote) { continue }
             winners[instance.localID] = local
         }
 
@@ -34,7 +45,7 @@ struct FleetSyncCoordinator {
             if record.isDeleted {
                 if let local = localByID[record.localID], record.effectiveDate >= local.syncUpdatedAt {
                     try credentials.removePassword(for: local.localID)
-                    _ = try sessions?.removePersistedToken(for: local.baseURLString)
+                    try retireSession(for: local)
                     modelContext.delete(local)
                     deleted += 1
                 }
@@ -43,7 +54,10 @@ struct FleetSyncCoordinator {
             if let local = localByID[record.localID] {
                 if record.updatedAt > local.syncUpdatedAt {
                     if record.baseURLString != local.baseURLString {
-                        _ = try sessions?.removePersistedToken(for: local.baseURLString)
+                        // The new endpoint must never inherit an old device-only
+                        // password while its separate Keychain item is in transit.
+                        try credentials.discardDeviceFallback(for: local.localID)
+                        try retireSession(for: local)
                     }
                     local.apply(syncedProfile: record)
                     updated += 1
@@ -59,10 +73,17 @@ struct FleetSyncCoordinator {
         return FleetSyncSummary(imported: imported, updated: updated, deleted: deleted)
     }
 
+    private func retireSession(for instance: PortOSInstance) throws {
+        let token = try api?.sessions.removePersistedToken(for: instance.baseURLString)
+        if let url = instance.baseURL { api?.revokeSession(baseURL: url, token: token) }
+    }
+
     func recordDeletion(_ instance: PortOSInstance) throws {
         guard !instance.usesTailcat else { return }
         var profiles = Dictionary(uniqueKeysWithValues: try store.loadProfiles().map { ($0.localID, $0) })
-        profiles[instance.localID] = SyncedInstanceProfile(instance: instance, deletedAt: .now)
+        // A profile last edited on a faster clock must stay deleted there too.
+        let latest = max(instance.syncUpdatedAt, profiles[instance.localID]?.effectiveDate ?? .distantPast)
+        profiles[instance.localID] = SyncedInstanceProfile(instance: instance, deletedAt: max(.now, latest))
         try store.saveProfiles(Array(profiles.values))
     }
 }

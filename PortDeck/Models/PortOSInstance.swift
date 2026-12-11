@@ -66,6 +66,14 @@ final class PortOSInstance {
         syncUpdatedAt = syncedProfile.updatedAt
     }
 
+    /// An endpoint edit keeps the SwiftData id but invalidates host-specific results.
+    struct Route: Equatable {
+        let id: UUID
+        let endpoint: String
+    }
+
+    var route: Route { Route(id: localID, endpoint: baseURLString) }
+
     var baseURL: URL? { URL(string: baseURLString) }
     var usesTailcat: Bool { baseURL.map(TailcatEndpoint.isTailcat) ?? false }
 
@@ -112,6 +120,12 @@ final class PortOSInstance {
     }
 
     func apply(syncedProfile: SyncedInstanceProfile) {
+        if baseURLString != syncedProfile.baseURLString {
+            connectionState = .unknown
+            lastCheckedAt = nil
+            lastReachableAt = nil
+            lastError = nil
+        }
         baseURLString = syncedProfile.baseURLString
         localLabel = syncedProfile.localLabel
         instanceID = syncedProfile.instanceID

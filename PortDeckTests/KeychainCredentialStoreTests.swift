@@ -241,19 +241,67 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         }
     }
 
-    func testFleetLoadAndSaveFailureRollBackOptInPreferenceAfterMigration() throws {
+    func testFleetReadFailurePreventsUploadAndSaveFailurePreservesReadablePassword() throws {
         for failOnSave in [false, true] {
             try withFixture { fixture in
                 fixture.fleet.failOnSave = failOnSave
                 fixture.fleet.shouldFail = true
                 XCTAssertThrowsError(try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context))
                 fixture.assertPreference(false)
-                fixture.assertPasswordCopies(local: false, cloud: true) // Local mode can still read the fallback.
+                fixture.assertPasswordCopies(local: !failOnSave, cloud: failOnSave)
                 fixture.fleet.shouldFail = false
                 _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
                 fixture.assertPreference(true)
                 fixture.assertPasswordCopies(local: false, cloud: true)
             }
+        }
+    }
+
+    func testRejoiningSyncDoesNotOverwriteANewerRemotePassword() throws {
+        try withFixture { fixture in
+            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            let remote = PortOSInstance(syncedProfile: try XCTUnwrap(fixture.fleet.profiles.first))
+            remote.markSyncMetadataChanged(at: remote.syncUpdatedAt.addingTimeInterval(10))
+            fixture.fleet.profiles = [SyncedInstanceProfile(instance: remote)]
+            let otherDevice = KeychainCredentialStore(service: fixture.service, keychain: fixture.client,
+                                                       iCloudEnabled: { true })
+            try otherDevice.setPassword("updated", for: fixture.id)
+            // The other device cannot see or delete this phone's local copy.
+            try fixture.credentials.setPassword("obsolete", for: fixture.id)
+            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            XCTAssertEqual(try fixture.credentials.password(for: fixture.id), "updated")
+            XCTAssertEqual(try otherDevice.password(for: fixture.id), "updated")
+        }
+    }
+
+    func testMovedRemoteProfileCannotUsePreviousDevicePasswordWhileWaitingForSync() throws {
+        try withFixture { fixture in
+            let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<PortOSInstance>()).first)
+            let remote = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: local))
+            remote.baseURLString = "https://new.example:5555"
+            remote.markSyncMetadataChanged(at: local.syncUpdatedAt.addingTimeInterval(5))
+            fixture.fleet.profiles = [SyncedInstanceProfile(instance: remote)]
+
+            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            XCTAssertEqual(local.baseURLString, remote.baseURLString)
+            XCTAssertNil(try fixture.credentials.password(for: fixture.id))
+        }
+    }
+
+    func testAutomaticSyncErrorStaysVisibleUntilRetryOrOptOut() throws {
+        try withFixture { fixture in
+            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            fixture.fleet.shouldFail = true
+            fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+            XCTAssertNotNil(fixture.app.fleetSyncError)
+            fixture.fleet.shouldFail = false
+            _ = try fixture.app.synchronizeFleet(modelContext: fixture.context)
+            XCTAssertNil(fixture.app.fleetSyncError)
+            fixture.fleet.shouldFail = true
+            fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            XCTAssertNil(fixture.app.fleetSyncError)
         }
     }
 
