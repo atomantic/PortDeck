@@ -212,10 +212,16 @@ final class PortDeckUITests: XCTestCase {
             let instance = app.staticTexts["Atlas Studio"].firstMatch
             XCTAssertTrue(instance.waitForExistence(timeout: 5))
             instance.tap()
+            XCTAssertTrue(app.navigationBars["Atlas Studio"].waitForExistence(timeout: 5))
         }
         let remove = app.buttons["Remove instance"]
-        for _ in 0..<6 where !remove.isHittable { app.swipeUp() }
-        XCTAssertTrue(remove.isHittable)
+        // A lazy stack can expose the button before it has a usable frame.
+        // Asking XCTest for a hit point at that stage fails the entire test.
+        func visible() -> Bool {
+            remove.exists && !remove.frame.isEmpty && app.frame.intersects(remove.frame) && remove.isHittable
+        }
+        for _ in 0..<6 where !visible() { app.swipeUp() }
+        guard visible() else { return XCTFail("Remove instance did not become visible") }
         remove.tap()
         XCTAssertTrue(app.buttons["Remove from PortDeck"].waitForExistence(timeout: 3))
     }
