@@ -20,6 +20,18 @@ def results():
     return {"failedTests": 0, "skippedTests": 0, "passedTests": 6, "totalTestCount": 6}, {"testNodes": bundles}
 
 
+class SimulatorSelectionTests(unittest.TestCase):
+    def test_device_specific_ios_runtime_uses_its_numeric_version(self):
+        prefix = "com.apple.CoreSimulator.SimRuntime.iOS-"
+        devices = {
+            prefix + "26-5": [dict(name="iPhone 17", udid="old", isAvailable=True)],
+            prefix + "27-2-iPhone19-4": [dict(name="iPhone 18", udid="new", isAvailable=True)],
+        }
+        self.assertEqual(ci.select_ios_simulator(devices), "new")
+        devices[prefix + "27-2-1"] = [dict(name="iPhone 18", udid="patch", isAvailable=True)]
+        self.assertEqual(ci.select_ios_simulator(devices), "patch")
+
+
 class CoverageGateTests(unittest.TestCase):
     def test_accepts_explicit_native_and_ui_passes(self):
         summary, tree = results()
