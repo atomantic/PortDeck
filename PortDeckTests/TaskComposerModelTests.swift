@@ -21,6 +21,22 @@ final class TaskComposerModelTests: XCTestCase {
         XCTAssertEqual(hosts, ["atlas.example", "home.example", "field.example"])
     }
 
+    func testPinnedRunnerCannotBeSubmittedAfterEndpointChange() async {
+        let transport = RoutingTaskTransport()
+        let api = PortOSAPIClient(transport: transport)
+        let model = TaskComposerModel()
+        let instance = makeInstance(id: atlasID, host: "atlas.example", serverID: "atlas")
+        await model.load(for: instance, api: api, credentials: TestCredentialStore())
+        model.description = "Keep my draft"
+        model.selectedTargetID = "shared-runner"
+        instance.baseURLString = "https://home.example:5555"
+        await model.submit(to: instance, api: api, credentials: TestCredentialStore())
+        let posts = await transport.posts
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertNotNil(model.submissionError)
+        XCTAssertEqual(model.description, "Keep my draft")
+    }
+
     func testLookupFailureKeepsExplicitTargetAndBlocksUnpinnedFallback() async {
         let transport = RoutingTaskTransport(failingHost: "home.example")
         let model = TaskComposerModel()

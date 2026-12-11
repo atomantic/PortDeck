@@ -6,7 +6,7 @@ struct ActionsView: View {
     @Query(sort: \PortOSInstance.addedAt) private var instances: [PortOSInstance]
 
     @State private var manifest: PaletteManifest?
-    @State private var manifestInstanceID: UUID?
+    @State private var manifestRoute: PortOSInstance.Route?
     @State private var currentLoadID: UUID?
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -38,8 +38,8 @@ struct ActionsView: View {
                         if let errorMessage { InlineMessage(text: errorMessage, kind: .error) }
                         if isLoading {
                             ProgressView("Loading live actions…").padding(.top, 60)
-                        } else if manifest != nil,
-                                  manifestInstanceID == selectedInstance?.localID {
+                        } else if let selectedInstance, manifest != nil,
+                                  manifestRoute == selectedInstance.route {
                             ForEach(sections, id: \.0) { section, actions in
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text(section.uppercased())
@@ -48,7 +48,7 @@ struct ActionsView: View {
                                         .padding(.horizontal, 4)
                                     ForEach(actions) { action in
                                         NavigationLink {
-                                            ActionDetailView(action: action, instance: selectedInstance!)
+                                            ActionDetailView(action: action, instance: selectedInstance)
                                         } label: {
                                             ActionRow(action: action)
                                         }
@@ -73,7 +73,7 @@ struct ActionsView: View {
                     }
                 }
             }
-            .task(id: selectedInstance?.localID) {
+            .task(id: selectedInstance?.route) {
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
                 await loadManifest()
             }
@@ -98,14 +98,14 @@ struct ActionsView: View {
     private func loadManifest() async {
         guard let instance = selectedInstance, let baseURL = instance.baseURL else {
             manifest = nil
-            manifestInstanceID = nil
+            manifestRoute = nil
             return
         }
-        let instanceID = instance.localID
+        let route = instance.route
         let loadID = UUID()
         currentLoadID = loadID
         manifest = nil
-        manifestInstanceID = nil
+        manifestRoute = nil
         isLoading = true
         errorMessage = nil
         defer {
@@ -114,20 +114,20 @@ struct ActionsView: View {
             }
         }
         do {
-            let password = try appState.credentials.password(for: instanceID)
+            let password = try appState.credentials.password(for: route.id)
             let loadedManifest = try await appState.api.paletteManifest(baseURL: baseURL, password: password)
             try Task.checkCancellation()
             guard currentLoadID == loadID,
-                  selectedInstance?.localID == instanceID else { return }
+                  selectedInstance?.route == route else { return }
             manifest = loadedManifest
-            manifestInstanceID = instanceID
+            manifestRoute = route
         } catch is CancellationError {
             return
         } catch {
             guard currentLoadID == loadID,
-                  selectedInstance?.localID == instanceID else { return }
+                  selectedInstance?.route == route else { return }
             manifest = nil
-            manifestInstanceID = nil
+            manifestRoute = nil
             errorMessage = error.portOSDescription(instanceName: selectedInstance?.displayName ?? "this PortOS instance")
         }
     }

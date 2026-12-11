@@ -25,7 +25,7 @@ struct TasksView: View {
             }
             .background(Color.portCanvas)
             .navigationTitle("Tasks")
-            .task(id: selectedInstance?.localID) {
+            .task(id: selectedInstance?.route) {
                 guard let selectedInstance else { return }
                 if appState.selectedInstanceID == nil { appState.select(selectedInstance) }
                 await composer.load(for: selectedInstance, api: appState.api, credentials: appState.credentials)
