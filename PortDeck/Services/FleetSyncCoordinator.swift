@@ -15,7 +15,8 @@ struct FleetSyncCoordinator {
         let protectedIDs = Set(allLocalInstances.filter(\.usesTailcat).map(\.localID))
         let localInstances = allLocalInstances.filter { !$0.usesTailcat }
         let localByID = Dictionary(uniqueKeysWithValues: localInstances.map { ($0.localID, $0) })
-        var winners = Dictionary(uniqueKeysWithValues: try store.loadProfiles().filter {
+        let previous = try store.loadProfiles()
+        var winners = Dictionary(uniqueKeysWithValues: previous.filter {
             guard !protectedIDs.contains($0.localID) else { return false }
             guard let url = URL(string: $0.baseURLString) else { return true }
             return !TailcatEndpoint.isTailcat(url)
@@ -69,7 +70,7 @@ struct FleetSyncCoordinator {
         }
 
         try modelContext.save()
-        try store.saveProfiles(Array(winners.values))
+        try store.saveChanges(Array(winners.values), comparedTo: previous)
         return FleetSyncSummary(imported: imported, updated: updated, deleted: deleted)
     }
 
@@ -80,10 +81,11 @@ struct FleetSyncCoordinator {
 
     func recordDeletion(_ instance: PortOSInstance) throws {
         guard !instance.usesTailcat else { return }
-        var profiles = Dictionary(uniqueKeysWithValues: try store.loadProfiles().map { ($0.localID, $0) })
+        let previous = try store.loadProfiles()
+        var profiles = Dictionary(uniqueKeysWithValues: previous.map { ($0.localID, $0) })
         // A profile last edited on a faster clock must stay deleted there too.
         let latest = max(instance.syncUpdatedAt, profiles[instance.localID]?.effectiveDate ?? .distantPast)
         profiles[instance.localID] = SyncedInstanceProfile(instance: instance, deletedAt: max(.now, latest))
-        try store.saveProfiles(Array(profiles.values))
+        try store.saveChanges(Array(profiles.values), comparedTo: previous)
     }
 }

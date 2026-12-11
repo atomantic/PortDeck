@@ -137,6 +137,26 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         }
     }
 
+    func testGenericPasswordEnumerationReadsValuesOnlyByAccount() throws {
+        let client = InMemoryKeychainItemClient()
+        let store = makeStore(client)
+        let profiles = (0..<2).map { _ in SyncedInstanceProfile(instance: makeInstance(updatedAt: .now)) }
+        try store.saveProfiles(profiles)
+        let baseline = client.calls.count
+
+        XCTAssertEqual(try store.loadProfiles().count, 2)
+        let queries = client.calls.dropFirst(baseline).map(\.query)
+        XCTAssertEqual(queries.count, 3)
+        let listing = try XCTUnwrap(queries.first)
+        XCTAssertEqual(listing[kSecMatchLimit as String] as? String, kSecMatchLimitAll as String)
+        XCTAssertNil(listing[kSecReturnData as String])
+        for lookup in queries.dropFirst() {
+            XCTAssertEqual(lookup[kSecMatchLimit as String] as? String, kSecMatchLimitOne as String)
+            XCTAssertEqual(lookup[kSecReturnData as String] as? Bool, true)
+            XCTAssertNotNil(lookup[kSecAttrAccount as String])
+        }
+    }
+
     func testUnchangedSyncDoesNotWriteAndEditingOneProfileOnlyUpdatesItsItem() throws {
         let context = try makeContext()
         let client = InMemoryKeychainItemClient()

@@ -4,6 +4,13 @@ import Security
 protocol FleetSyncStore: Sendable {
     func loadProfiles() throws -> [SyncedInstanceProfile]
     func saveProfiles(_ profiles: [SyncedInstanceProfile]) throws
+    func saveChanges(_ profiles: [SyncedInstanceProfile], comparedTo previous: [SyncedInstanceProfile]) throws
+}
+
+extension FleetSyncStore {
+    func saveChanges(_ profiles: [SyncedInstanceProfile], comparedTo previous: [SyncedInstanceProfile]) throws {
+        try saveProfiles(profiles)
+    }
 }
 
 /// Stores one fleet profile per synchronizable Keychain item so edits to separate
@@ -27,23 +34,13 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
     }
 
     func loadProfiles() throws -> [SyncedInstanceProfile] {
-        Array(try readFleet().profiles.values)
-    }
-
-    private struct Fleet {
-        var profiles: [UUID: SyncedInstanceProfile] = [:]
-        var individualItems: [UUID: Data] = [:]
-        var legacyIDs: Set<UUID> = []
-        var hasLegacyIndex = false
-    }
-
-    private func readFleet() throws -> Fleet {
+        // SecItemCopyMatching forbids returning all generic-password values
+        // in one call. Enumerate account attributes, then read each item by key.
         var query = serviceQuery
         query[kSecReturnAttributes as String] = true
-        query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         let (status, item) = keychain.copyMatching(query)
-        if status == errSecItemNotFound { return Fleet() }
+        if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess else { throw CredentialStoreError.keychain(status) }
 
         let rawItems: [[String: Any]]
@@ -55,41 +52,74 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
             throw CredentialStoreError.invalidData
         }
 
-        var fleet = Fleet()
-        for rawItem in rawItems {
-            guard let data = rawItem[kSecValueData as String] as? Data else {
+        var profiles: [UUID: SyncedInstanceProfile] = [:]
+        for item in rawItems {
+            guard let account = item[kSecAttrAccount as String] as? String else {
                 throw CredentialStoreError.invalidData
             }
-            if let profile = try? decoder.decode(SyncedInstanceProfile.self, from: data) {
-                fleet.individualItems[profile.localID] = data
-                merge(profile, into: &fleet.profiles)
-                continue
+            // Another device can remove an item after enumeration.
+            guard let data = try read(account: account) else { continue }
+            if account == legacyIndexAccount {
+                for profile in try decoder.decode([SyncedInstanceProfile].self, from: data) {
+                    merge(profile, into: &profiles)
+                }
+            } else {
+                let profile = try decode(data, account: account)
+                merge(profile, into: &profiles)
             }
-            // Migrate the short-lived fleet-index format used by early development builds.
-            if let legacyProfiles = try? decoder.decode([SyncedInstanceProfile].self, from: data) {
-                fleet.hasLegacyIndex = true
-                fleet.legacyIDs.formUnion(legacyProfiles.map(\.localID))
-                for profile in legacyProfiles { merge(profile, into: &fleet.profiles) }
-                continue
-            }
-            throw CredentialStoreError.invalidData
         }
-        return fleet
+        return Array(profiles.values)
+    }
+
+    private func read(account: String) throws -> Data? {
+        var query = profileQuery(account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let (status, item) = keychain.copyMatching(query)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw CredentialStoreError.keychain(status) }
+        guard let data = item as? Data else { throw CredentialStoreError.invalidData }
+        return data
+    }
+
+    private func decode(_ data: Data, account: String) throws -> SyncedInstanceProfile {
+        guard let profile = try? decoder.decode(SyncedInstanceProfile.self, from: data),
+              profile.localID == UUID(uuidString: account) else { throw CredentialStoreError.invalidData }
+        return profile
     }
 
     func saveProfiles(_ profiles: [SyncedInstanceProfile]) throws {
-        // Keychain can change while SwiftData is applying a merge. Recheck once
-        // for the batch so an older snapshot cannot overwrite a newer arrival.
-        let current = try readFleet()
-        var unmigrated = current.legacyIDs
-        for profile in profiles {
-            if let existing = current.profiles[profile.localID], existing.supersedes(profile) { continue }
-            unmigrated.remove(profile.localID)
-            let data = try encoder.encode(profile)
-            guard current.individualItems[profile.localID] != data else { continue }
-            try save(data, account: profile.localID.uuidString)
+        try saveChanges(profiles, comparedTo: [])
+    }
+
+    func saveChanges(_ profiles: [SyncedInstanceProfile], comparedTo previous: [SyncedInstanceProfile]) throws {
+        let prior = Dictionary(uniqueKeysWithValues: previous.map { ($0.localID, $0) })
+        let legacyData = try read(account: legacyIndexAccount)
+        var unmigrated: [UUID: SyncedInstanceProfile] = [:]
+        if let legacyData {
+            for profile in try decoder.decode([SyncedInstanceProfile].self, from: legacyData) {
+                merge(profile, into: &unmigrated)
+            }
         }
-        guard current.hasLegacyIndex, unmigrated.isEmpty else { return }
+        for profile in profiles {
+            let id = profile.localID
+            if unmigrated[id] == nil, prior[id] == profile { continue }
+            if unmigrated[id]?.supersedes(profile) == true { continue }
+            let account = id.uuidString
+            let data = try encoder.encode(profile)
+            // Recheck only items we intend to change. An intervening edit or
+            // deletion must not be overwritten by an older local snapshot.
+            if let existing = try read(account: account) {
+                let current = try decode(existing, account: account)
+                if current.supersedes(profile) || existing == data {
+                    unmigrated[id] = nil
+                    continue
+                }
+            }
+            try save(data, account: account)
+            unmigrated[id] = nil
+        }
+        guard legacyData != nil, unmigrated.isEmpty else { return }
 
         // Once every profile has its own item, the old all-fleet blob is redundant.
         let legacyDeleteStatus = keychain.delete(profileQuery(account: legacyIndexAccount))
