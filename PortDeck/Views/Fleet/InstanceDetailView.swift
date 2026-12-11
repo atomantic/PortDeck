@@ -12,6 +12,7 @@ struct InstanceDetailView: View {
     @State private var remoteDesktopMessage: String?
     @State private var isStartingRemoteDesktop = false
     @State private var remoteDesktopDestination: RemoteDesktopDestination?
+    @State private var refreshID = UUID()
     @State private var isRefreshing = false
     @State private var busyPeerID: String?
     @State private var message: String?
@@ -49,7 +50,7 @@ struct InstanceDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { Task { await refresh() } } label: {
+                Button { refreshID = UUID() } label: {
                     if isRefreshing { ProgressView().controlSize(.small) }
                     else { Image(systemName: "arrow.clockwise") }
                 }
@@ -60,10 +61,15 @@ struct InstanceDetailView: View {
             }
         }
         .sheet(isPresented: $showingEdit) {
-            EditInstanceView(instance: instance) { Task { await refresh() } }
+            EditInstanceView(instance: instance) {
+                topology = nil
+                remoteDesktopStatus = nil
+                remoteDesktopMessage = nil
+                refreshID = UUID()
+            }
         }
         .sheet(isPresented: $showingAddPeer) {
-            AddFederationPeerView(instance: instance) { Task { await refresh() } }
+            AddFederationPeerView(instance: instance) { refreshID = UUID() }
         }
         .fullScreenCover(item: $remoteDesktopDestination) { destination in
             RemoteDesktopView(destination: destination)
@@ -97,7 +103,7 @@ struct InstanceDetailView: View {
         } message: {
             Text("This changes the peer configuration on \(instance.displayName). It does not remove the other server from PortDeck.")
         }
-        .task { await refresh() }
+        .task(id: refreshID) { await refresh() }
     }
 
     private var identityHeader: some View {
@@ -114,7 +120,7 @@ struct InstanceDetailView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(instance.remoteName.isEmpty ? instance.displayName : instance.remoteName)
                         .font(.title3.weight(.bold))
-                    InstanceStatusBadge(state: instance.connectionState)
+                    InstanceStatusBadge(state: isRefreshing ? .checking : instance.connectionState)
                 }
                 Spacer()
                 if appState.selectedInstanceID == instance.localID {
@@ -286,40 +292,40 @@ struct InstanceDetailView: View {
 
     @MainActor
     private func refresh() async {
-        guard !isRefreshing, let baseURL = instance.baseURL else { return }
+        guard let check = InstanceRefresh(instance) else { return }
+        let id = refreshID
         isRefreshing = true
         message = nil
-        instance.connectionState = .checking
-        defer { isRefreshing = false }
+        defer { if refreshID == id { isRefreshing = false } }
         do {
-            let health = try await appState.api.discover(baseURL: baseURL)
-            instance.apply(health: health)
-            let password = try appState.credentials.password(for: instance.localID)
-            if health.authRequired && (password?.isEmpty ?? true) { throw PortOSAPIError.authenticationRequired }
-            topology = try await appState.api.topology(baseURL: baseURL, password: password)
-            await refreshRemoteDesktop(baseURL: baseURL, password: password)
+            let result = try await check.run(api: appState.api, credentials: appState.credentials)
+            guard check.isCurrent else { return }
+            topology = result.topology
             try modelContext.save()
+            await refreshRemoteDesktop(check: check, password: result.password)
         } catch is CancellationError {
             return
         } catch {
-            instance.markFailure(error)
+            guard check.isCurrent else { return }
             message = error.portOSDescription(instanceName: instance.displayName)
         }
     }
 
     @MainActor
-    private func refreshRemoteDesktop(baseURL: URL, password: String?) async {
+    private func refreshRemoteDesktop(check: InstanceRefresh, password: String?) async {
         do {
-            remoteDesktopStatus = try await appState.api.remoteDesktopStatus(baseURL: baseURL, password: password)
+            let status = try await appState.api.remoteDesktopStatus(baseURL: check.baseURL, password: password)
+            guard check.isCurrent else { return }
+            remoteDesktopStatus = status
             remoteDesktopMessage = nil
-        } catch is CancellationError {
-            return
-        } catch PortOSAPIError.server(let status, _) where status == 404 {
-            remoteDesktopStatus = nil
-            remoteDesktopMessage = "Update PortOS on this machine to add remote desktop support."
         } catch {
+            guard check.isCurrent, !(error is CancellationError) else { return }
             remoteDesktopStatus = nil
-            remoteDesktopMessage = "Remote desktop status is unavailable: \(error.portOSDescription(instanceName: instance.displayName))"
+            if case PortOSAPIError.server(status: 404, _) = error {
+                remoteDesktopMessage = "Update PortOS on this machine to add remote desktop support."
+            } else {
+                remoteDesktopMessage = "Remote desktop status is unavailable: \(error.portOSDescription(instanceName: instance.displayName))"
+            }
         }
     }
 

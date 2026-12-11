@@ -8,6 +8,7 @@ struct FleetView: View {
 
     @State private var showingAddInstance = false
     @State private var showingDemo = false
+    @State private var fleetRefresh = FleetRefresh()
     @State private var isRefreshing = false
     @State private var refreshError: String?
 
@@ -27,6 +28,10 @@ struct FleetView: View {
                 LazyVStack(spacing: 16) {
                     fleetHeader
 
+                    if let syncError = appState.fleetSyncError {
+                        InlineMessage(text: syncError, kind: .error)
+                    }
+
                     if let refreshError {
                         InlineMessage(text: refreshError, kind: .error)
                     }
@@ -41,7 +46,8 @@ struct FleetView: View {
                                 } label: {
                                     InstanceCard(
                                         instance: instance,
-                                        isActive: instance.localID == appState.selectedInstanceID
+                                        isActive: instance.localID == appState.selectedInstanceID,
+                                        isChecking: fleetRefresh.checking.contains(instance.localID)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -88,10 +94,7 @@ struct FleetView: View {
             .fullScreenCover(isPresented: $showingDemo) { OfflineDemoView() }
             .refreshable { await refreshAll() }
             .task {
-                if appState.iCloudSyncEnabled {
-                    do { _ = try appState.synchronizeFleet(modelContext: modelContext) }
-                    catch { refreshError = "iCloud fleet sync failed: \(error.localizedDescription)" }
-                }
+                appState.syncFleetIfEnabled(modelContext: modelContext)
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
                 if !instances.isEmpty { await refreshAll() }
             }
@@ -160,33 +163,7 @@ struct FleetView: View {
         refreshError = nil
         defer { isRefreshing = false }
 
-        for instance in instances {
-            guard let baseURL = instance.baseURL else { continue }
-            instance.connectionState = .checking
-            do {
-                let health = try await appState.api.discover(baseURL: baseURL)
-                instance.apply(health: health)
-                let password = try appState.credentials.password(for: instance.localID)
-                if health.authRequiredWasReported && health.authRequired && (password?.isEmpty ?? true) {
-                    instance.connectionState = .needsPassword
-                    continue
-                }
-                do {
-                    _ = try await appState.api.topology(baseURL: baseURL, password: password)
-                } catch PortOSAPIError.authenticationRequired {
-                    instance.authRequired = true
-                    if password?.isEmpty ?? true {
-                        instance.connectionState = .needsPassword
-                        continue
-                    }
-                    throw PortOSAPIError.authenticationRequired
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                instance.markFailure(error)
-            }
-        }
+        await fleetRefresh.run(instances, api: appState.api, credentials: appState.credentials)
         do { try modelContext.save() }
         catch { refreshError = "Fleet status could not be saved: \(error.localizedDescription)" }
     }
@@ -253,6 +230,7 @@ struct OfflineDemoView: View {
 private struct InstanceCard: View {
     let instance: PortOSInstance
     let isActive: Bool
+    let isChecking: Bool
 
     var body: some View {
         PortPanel {
@@ -280,7 +258,7 @@ private struct InstanceCard: View {
                         .foregroundStyle(.tertiary)
                 }
                 HStack {
-                    InstanceStatusBadge(state: instance.connectionState)
+                    InstanceStatusBadge(state: isChecking ? .checking : instance.connectionState)
                     Spacer()
                     if let version = instance.version {
                         Text("v\(version)")
