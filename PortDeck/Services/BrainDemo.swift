@@ -39,7 +39,7 @@ enum BrainDemo {
                 }
                 if method == "POST", path == "\(logPath)/\(date)/append", let text = payload(request)?["text"]?.stringValue {
                     state.appended[host, default: [:]][date, default: []].append(text)
-                    return (200, logBody(host: host, date: date))
+                    return (200, logBody(host: host, date: date, appended: true))
                 }
             }
 
@@ -75,13 +75,14 @@ enum BrainDemo {
         return initial + (state.appended[host]?[date] ?? [])
     }
 
-    private static func logBody(host: String, date: String) -> String {
+    private static func logBody(host: String, date: String, appended: Bool = false) -> String {
         let text = segments(host: host, date: date)
-        let entry: JSONValue = text.isEmpty ? .null : .object([
+        var entry: [String: JSONValue] = [
             "content": .string(text.joined(separator: "\n\n")),
             "segments": .array(text.map { .object(["text": .string($0)]) })
-        ])
-        return JSONValue.object(["date": .string(date), "entry": entry]).compactJSON
+        ]
+        if appended { entry["summary"] = .string("Added to the daily log.") }
+        return JSONValue.object(["date": .string(date), "entry": text.isEmpty ? .null : .object(entry)]).compactJSON
     }
 
     private static func inboxItem(_ id: String, host: String) -> JSONValue {
