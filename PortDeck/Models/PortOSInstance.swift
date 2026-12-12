@@ -66,6 +66,7 @@ final class PortOSInstance {
         syncUpdatedAt = syncedProfile.updatedAt
     }
 
+    /// An endpoint edit keeps the SwiftData id but invalidates host-specific results.
     struct Route: Hashable, Sendable {
         let id: UUID
         let endpoint: String
@@ -119,6 +120,12 @@ final class PortOSInstance {
     }
 
     func apply(syncedProfile: SyncedInstanceProfile) {
+        if baseURLString != syncedProfile.baseURLString {
+            connectionState = .unknown
+            lastCheckedAt = nil
+            lastReachableAt = nil
+            lastError = nil
+        }
         baseURLString = syncedProfile.baseURLString
         localLabel = syncedProfile.localLabel
         instanceID = syncedProfile.instanceID
