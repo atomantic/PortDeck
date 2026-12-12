@@ -24,12 +24,14 @@ final class TaskComposerModel {
     private(set) var lookupError: String?
     private(set) var submissionError: String?
     private(set) var submissionProfileName: String?
+    private(set) var submissionRoute: PortOSInstance.Route?
     private(set) var createdTask: CreatedTask?
     private(set) var createdTaskProfileName: String?
+    private(set) var createdTaskRoute: PortOSInstance.Route?
 
-    private var loadedProfileID: UUID?
-    private var currentProfileID: UUID? {
-        didSet { if currentProfileID != oldValue { ownership.draftDidChange() } }
+    private var loadedRoute: PortOSInstance.Route?
+    private(set) var currentRoute: PortOSInstance.Route? {
+        didSet { if currentRoute != oldValue { ownership.draftDidChange() } }
     }
     private var lookupID = UUID()
     private var ownership = ComposerSubmissionOwnership()
@@ -39,8 +41,12 @@ final class TaskComposerModel {
         !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isLoading
             && !isSubmitting
-            && currentProfileID == profileID
+            && currentRoute?.id == profileID
             && (selectedTargetID == nil || selectedTargetIsValidated)
+    }
+
+    func canSubmit(on route: PortOSInstance.Route?) -> Bool {
+        route != nil && currentRoute == route && canSubmit(to: route?.id)
     }
 
     var selectedTargetName: String? {
@@ -52,16 +58,14 @@ final class TaskComposerModel {
         api: PortOSAPIClient,
         credentials: any CredentialStore
     ) async {
+        guard !Task.isCancelled else { return }
+        let route = instance.route
         let requestID = UUID()
         lookupID = requestID
-        currentProfileID = instance.localID
-        loadedProfileID = nil
+        currentRoute = route
+        loadedRoute = nil
         assignableInstances = []
         lookupError = nil
-        submissionError = nil
-        submissionProfileName = nil
-        createdTask = nil
-        createdTaskProfileName = nil
         isLoading = true
         defer {
             if lookupID == requestID { isLoading = false }
@@ -72,7 +76,7 @@ final class TaskComposerModel {
             let password = try credentials.password(for: instance.localID)
             let response = try await api.assignableInstances(baseURL: baseURL, password: password)
             try Task.checkCancellation()
-            guard lookupID == requestID else { return }
+            guard lookupID == requestID, instance.route == route else { return }
             let valid = response.instances.filter {
                 !$0.instanceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -82,11 +86,11 @@ final class TaskComposerModel {
                !assignableInstances.contains(where: { $0.instanceID == selectedTargetID }) {
                 self.selectedTargetID = nil
             }
-            loadedProfileID = instance.localID
+            loadedRoute = route
         } catch is CancellationError {
             return
         } catch {
-            guard lookupID == requestID else { return }
+            guard lookupID == requestID, instance.route == route else { return }
             lookupError = error.portOSDescription(instanceName: instance.displayName)
         }
     }
@@ -97,10 +101,12 @@ final class TaskComposerModel {
         credentials: any CredentialStore
     ) async {
         let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        let profileID = instance.localID
+        let route = instance.route
         let profileName = instance.displayName
-        guard !trimmed.isEmpty, currentProfileID == profileID, !isSubmitting else { return }
-        guard selectedTargetID == nil || (loadedProfileID == profileID && selectedTargetIsValidated) else {
+        guard !Task.isCancelled, !trimmed.isEmpty, currentRoute == route, !isSubmitting else { return }
+        submissionRoute = route
+        submissionProfileName = profileName
+        guard selectedTargetID == nil || (loadedRoute == route && selectedTargetIsValidated) else {
             submissionError = "Reload the available runners before sending this pinned task."
             return
         }
@@ -112,12 +118,12 @@ final class TaskComposerModel {
         guard let submission = ownership.begin() else { return }
         let targetInstanceID = selectedTargetID
         submissionError = nil
-        submissionProfileName = nil
         createdTask = nil
         createdTaskProfileName = nil
+        createdTaskRoute = nil
         defer { ownership.finish(submission) }
         do {
-            let password = try credentials.password(for: profileID)
+            let password = try credentials.password(for: route.id)
             let task = try await api.createTask(
                 description: trimmed,
                 targetInstanceID: targetInstanceID,
@@ -127,7 +133,8 @@ final class TaskComposerModel {
             guard ownership.ownsRequest(submission) else { return }
             createdTask = task
             createdTaskProfileName = profileName
-            if ownership.ownsDraft(submission) { description = "" }
+            createdTaskRoute = route
+            if ownership.ownsDraft(submission), instance.route == route { description = "" }
         } catch is CancellationError {
             return
         } catch {
