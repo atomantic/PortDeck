@@ -18,12 +18,15 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: ShareCore
       - path: PortDeck
         excludes:
           - Preview Content/PreviewAssets.xcassets
       - path: PortDeck/Preview Content/PreviewAssets.xcassets
         buildPhase: none
     dependencies:
+      - target: PortDeckShare
+        embed: true
       - framework: Vendor/PortDeckTailcat.xcframework
         embed: false
     settings:
@@ -49,6 +52,22 @@ targets:
       commandLineArguments:
         "-UseInMemoryStore":
           isEnabled: false
+
+  PortDeckShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PortDeckShare
+      - path: ShareCore
+      - path: PortDeck/Services/KeychainItemClient.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.shadowpuppet.PortDeck.Share
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_FILE: PortDeckShare/Info.plist
+        CODE_SIGN_ENTITLEMENTS: PortDeckShare/PortDeckShare.entitlements
 
   PortDeckTests:
     type: bundle.unit-test
