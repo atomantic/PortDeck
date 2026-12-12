@@ -129,6 +129,42 @@ final class PortDeckUITests: XCTestCase {
         XCTAssertFalse(queue.isEnabled)
     }
 
+    @MainActor
+    func testEmptyActionsReloadAndClearSearchAtLargeText() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo-data", "-demo-actions-reload",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launch()
+        app.tabBars.buttons["Actions"].tap()
+
+        let reload = app.buttons["actions-reload"]
+        let clear = app.buttons["actions-clear-search"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 8))
+        XCTAssertEqual(reload.label, "Reload")
+        XCTAssertFalse(clear.exists)
+        try app.performAccessibilityAudit(for: .sufficientElementDescription)
+        reload.tap()
+
+        let recent = app.staticTexts["Recent Brain entries"].firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        let search = app.searchFields.firstMatch
+        if !search.exists { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zzznomatches")
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        XCTAssertEqual(clear.label, "Clear search")
+        XCTAssertFalse(reload.exists)
+        if !clear.isHittable { app.swipeUp() }
+        try app.performAccessibilityAudit(for: .sufficientElementDescription)
+        clear.tap()
+
+        // The next manifest response would be empty. The existing rows must return locally.
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertFalse(clear.exists)
+        XCTAssertFalse(reload.exists)
+    }
+
     func testReaderActionRendersEntriesOnOpenAndPagesOnDemand() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo-data"]

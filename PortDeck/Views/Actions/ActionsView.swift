@@ -11,20 +11,10 @@ struct ActionsView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var searchText = ""
+    @State private var isSearching = false
 
     private var selectedInstance: PortOSInstance? {
         instances.first { $0.localID == appState.selectedInstanceID } ?? instances.first
-    }
-
-    private var visibleActions: [PaletteAction] {
-        guard let manifestActions = manifest?.actions else { return [] }
-        return PaletteAction.visibleActions(manifestActions, matching: searchText)
-    }
-
-    private var sections: [(String, [PaletteAction])] {
-        Dictionary(grouping: visibleActions, by: \.section)
-            .map { ($0.key, $0.value.sorted { $0.label < $1.label }) }
-            .sorted { $0.0 < $1.0 }
     }
 
     var body: some View {
@@ -38,24 +28,8 @@ struct ActionsView: View {
                         if let errorMessage { InlineMessage(text: errorMessage, kind: .error) }
                         if isLoading {
                             ProgressView("Loading live actions…").padding(.top, 60)
-                        } else if let selectedInstance, manifest != nil,
-                                  manifestRoute == selectedInstance.route {
-                            ForEach(sections, id: \.0) { section, actions in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text(section.uppercased())
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 4)
-                                    ForEach(actions) { action in
-                                        NavigationLink {
-                                            ActionDetailView(action: action, instance: selectedInstance)
-                                        } label: {
-                                            ActionRow(action: action)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
+                        } else if let selectedInstance, let manifest, manifestRoute == selectedInstance.route {
+                            results(manifest.results(matching: searchText), for: selectedInstance)
                         }
                     }
                 }
@@ -63,7 +37,7 @@ struct ActionsView: View {
             }
             .background(Color.portCanvas)
             .navigationTitle("Quick Actions")
-            .searchable(text: $searchText, prompt: "Search actions")
+            .searchable(text: $searchText, isPresented: $isSearching, prompt: "Search actions")
             .toolbar {
                 if !instances.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -77,6 +51,59 @@ struct ActionsView: View {
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
                 await loadManifest()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func results(_ results: PaletteManifest.Results, for instance: PortOSInstance) -> some View {
+        switch results {
+        case .unavailable:
+            emptyResults("No actions available", message: "This instance has no supported actions right now.") {
+                Button("Reload") { Task { await loadManifest() } }
+                    .accessibilityIdentifier("actions-reload")
+                    .accessibilityHint("Check this instance for new actions.")
+            }
+        case .noMatches:
+            emptyResults("No matching actions", message: "Try another search or show all available actions.") {
+                Button("Clear search") {
+                    searchText = ""
+                    isSearching = false
+                }
+                .accessibilityIdentifier("actions-clear-search")
+                .accessibilityHint("Show all available actions.")
+            }
+        case .actions(let actions):
+            let sections = Dictionary(grouping: actions, by: \.section).sorted { $0.key < $1.key }
+            ForEach(sections, id: \.key) { section, items in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(section.uppercased())
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                    ForEach(items.sorted { $0.label < $1.label }) { action in
+                        NavigationLink {
+                            ActionDetailView(action: action, instance: instance)
+                        } label: {
+                            ActionRow(action: action)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func emptyResults(_ title: String, message: String, @ViewBuilder control: () -> some View) -> some View {
+        PortPanel {
+            VStack(spacing: 14) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(message).font(.subheadline).foregroundStyle(.secondary)
+                control().buttonStyle(.borderedProminent).controlSize(.large)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
         }
     }
 

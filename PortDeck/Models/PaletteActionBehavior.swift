@@ -1,5 +1,19 @@
 import Foundation
 
+extension PaletteManifest {
+    enum Results: Equatable {
+        case unavailable
+        case noMatches
+        case actions([PaletteAction])
+    }
+
+    func results(matching query: String) -> Results {
+        let visible = PaletteAction.visibleActions(actions, matching: query)
+        if !visible.isEmpty { return .actions(visible) }
+        return actions.contains(where: \.isAvailableNatively) ? .noMatches : .unavailable
+    }
+}
+
 /// How PortDeck presents a palette action.
 ///
 /// The PortOS palette manifest does not label actions read vs. write, so PortDeck

@@ -28,6 +28,26 @@ final class PaletteActionBehaviorTests: XCTestCase {
         XCTAssertTrue(PaletteAction.visibleActions(manifest.actions, matching: "Generate Image").isEmpty)
     }
 
+    func testEmptyAndUnsupportedManifestsStayUnavailableEvenDuringSearch() throws {
+        let unsupported = try ["image_generate", "timer_set"].map { try PaletteActionFixture.make(id: $0) }
+        for actions in [[], unsupported] {
+            let manifest = PaletteManifest(actions: actions)
+            XCTAssertEqual(manifest.results(matching: ""), .unavailable)
+            XCTAssertEqual(manifest.results(matching: "timer"), .unavailable)
+        }
+    }
+
+    func testClearingNoMatchRestoresOnlySupportedActionsFromSameManifest() throws {
+        let hidden = try PaletteActionFixture.make(id: "timer_set", label: "Timer")
+        let shown = try PaletteActionFixture.make(id: "brain_list_recent", label: "Recent", section: "Brain")
+        let manifest = PaletteManifest(actions: [hidden, shown])
+        XCTAssertEqual(manifest.results(matching: "Timer"), .noMatches)
+        XCTAssertEqual(manifest.results(matching: "absent"), .noMatches)
+        XCTAssertEqual(manifest.results(matching: "  brain "), .actions([shown]))
+        XCTAssertEqual(manifest.results(matching: "   "), .actions([shown]))
+        XCTAssertEqual(manifest.results(matching: ""), .actions([shown]))
+    }
+
     func testReadVerbWithoutRequiredParametersIsAReader() throws {
         let action = try PaletteActionFixture.make(
             id: "brain_list_recent",
