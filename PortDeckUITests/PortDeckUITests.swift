@@ -120,13 +120,19 @@ final class PortDeckUITests: XCTestCase {
         if !queue.isHittable { app.swipeUp() }
         queue.tap()
 
-        let receipt = app.staticTexts.containing(
-            NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
-                        "Queued task ", "on Atlas Studio")
-        ).firstMatch
+        let receipt = app.buttons["queuedTaskReceipt"]
         XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+        XCTAssertTrue(receipt.label.hasPrefix("Queued task "))
+        XCTAssertTrue(receipt.label.contains("on Atlas Studio"))
         XCTAssertEqual(app.textViews["Task description"].value as? String, "")
         XCTAssertFalse(queue.isEnabled)
+        receipt.tap()
+        XCTAssertTrue(app.navigationBars["Task Details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["demo-task-001"].waitForExistence(timeout: 5))
+        let refresh = app.buttons["refreshQueuedTask"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        refresh.tap()
+        XCTAssertTrue(app.staticTexts["The rollout checklist is ready for review."].waitForExistence(timeout: 5))
     }
 
     func testReaderActionRendersEntriesOnOpenAndPagesOnDemand() {
@@ -212,10 +218,16 @@ final class PortDeckUITests: XCTestCase {
             let instance = app.staticTexts["Atlas Studio"].firstMatch
             XCTAssertTrue(instance.waitForExistence(timeout: 5))
             instance.tap()
+            XCTAssertTrue(app.navigationBars["Atlas Studio"].waitForExistence(timeout: 5))
         }
         let remove = app.buttons["Remove instance"]
-        for _ in 0..<6 where !remove.isHittable { app.swipeUp() }
-        XCTAssertTrue(remove.isHittable)
+        // A lazy stack can expose the button before it has a usable frame.
+        // Asking XCTest for a hit point at that stage fails the entire test.
+        func visible() -> Bool {
+            remove.exists && !remove.frame.isEmpty && app.frame.intersects(remove.frame) && remove.isHittable
+        }
+        for _ in 0..<6 where !visible() { app.swipeUp() }
+        guard visible() else { return XCTFail("Remove instance did not become visible") }
         remove.tap()
         XCTAssertTrue(app.buttons["Remove from PortDeck"].waitForExistence(timeout: 3))
     }

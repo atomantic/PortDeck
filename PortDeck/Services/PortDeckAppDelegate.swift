@@ -4,6 +4,7 @@ import UserNotifications
 final class PortDeckAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private weak var appState: AppState?
     private var shouldOpenDailyLogWhenConnected = false
+    private var postPracticeWhenConnected: PostPracticeReminderDestination?
 
     func application(
         _ application: UIApplication,
@@ -20,6 +21,10 @@ final class PortDeckAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
             shouldOpenDailyLogWhenConnected = false
             appState.openDailyLogCapture()
         }
+        if let destination = postPracticeWhenConnected {
+            postPracticeWhenConnected = nil
+            appState.openPostPractice(destination)
+        }
     }
 
     func userNotificationCenter(
@@ -33,12 +38,22 @@ final class PortDeckAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard Self.isDailyLogReminder(response.notification.request) else { return }
-        await MainActor.run {
-            if let appState {
-                appState.openDailyLogCapture()
-            } else {
-                shouldOpenDailyLogWhenConnected = true
+        let request = response.notification.request
+        if let destination = PostPracticeReminderScheduler.destination(for: request) {
+            await MainActor.run {
+                if let appState {
+                    appState.openPostPractice(destination)
+                } else {
+                    postPracticeWhenConnected = destination
+                }
+            }
+        } else if Self.isDailyLogReminder(request) {
+            await MainActor.run {
+                if let appState {
+                    appState.openDailyLogCapture()
+                } else {
+                    shouldOpenDailyLogWhenConnected = true
+                }
             }
         }
     }

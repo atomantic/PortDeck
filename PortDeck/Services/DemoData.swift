@@ -97,6 +97,11 @@ enum DemoFixtures {
 }
 
 struct DemoHTTPTransport: HTTPTransport {
+    // Sample edits belong to this demo session and must disappear on exit.
+    private let queues = OperatorDemo()
+    private let brain = BrainDemo()
+    private let practiceMedia = PracticeMediaDemo()
+
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await Task.sleep(for: .milliseconds(80))
         let (statusCode, body) = response(for: request)
@@ -120,6 +125,9 @@ struct DemoHTTPTransport: HTTPTransport {
     private func response(for request: URLRequest) -> (Int, String) {
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"
+        if let reply = queues.response(for: request)
+            ?? brain.response(for: request)
+            ?? practiceMedia.response(for: request) { return reply }
         if method == "POST", path == "/api/auth/login" { return (200, #"{"authenticated":true}"#) }
         if method == "POST", path == "/api/auth/logout" { return (200, #"{"ok":true}"#) }
         if method == "GET", path == "/api/system/health" { return (200, healthBody(for: request.url?.host)) }
@@ -137,9 +145,6 @@ struct DemoHTTPTransport: HTTPTransport {
         if method == "POST", path.hasPrefix("/api/palette/action/") {
             let id = String(path.dropFirst("/api/palette/action/".count))
             return (200, actionBody(id: id, limit: requestedLimit(from: request.httpBody)))
-        }
-        if method == "POST", path.hasPrefix("/api/brain/daily-log/"), path.hasSuffix("/append") {
-            return (200, #"{"date":"2026-07-16","entry":{"ok":true,"summary":"Added to the daily log."}}"#)
         }
         if method == "POST", path == "/api/cos/tasks" {
             let body = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""

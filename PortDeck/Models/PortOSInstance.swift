@@ -66,6 +66,13 @@ final class PortOSInstance {
         syncUpdatedAt = syncedProfile.updatedAt
     }
 
+    struct Route: Hashable, Sendable {
+        let id: UUID
+        let endpoint: String
+    }
+
+    var route: Route { Route(id: localID, endpoint: baseURLString) }
+
     var baseURL: URL? { URL(string: baseURLString) }
     var usesTailcat: Bool { baseURL.map(TailcatEndpoint.isTailcat) ?? false }
 

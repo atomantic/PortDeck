@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>DraftAccessGroup</key>
+	<string>$(AppIdentifierPrefix)net.shadowpuppet.PortDeck.shared-drafts</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>PortOS uses the microphone for on-device dictation. Only recognized text is sent to your selected self-managed PortOS instance.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

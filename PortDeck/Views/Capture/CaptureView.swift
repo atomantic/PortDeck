@@ -2,11 +2,17 @@ import SwiftData
 import SwiftUI
 
 struct CaptureView: View {
+    private enum PresentedPanel: String, Identifiable {
+        case history, review
+        var id: Self { self }
+    }
+
     @Environment(AppState.self) private var appState
     @Query(sort: \PortOSInstance.addedAt) private var instances: [PortOSInstance]
 
     @State private var composer = CaptureComposerModel()
     @State private var dictation = DictationController()
+    @State private var panel: PresentedPanel?
 
     private var selectedInstance: PortOSInstance? {
         instances.first { $0.localID == appState.selectedInstanceID } ?? instances.first
@@ -34,6 +40,14 @@ struct CaptureView: View {
             }
             .background(Color.portCanvas)
             .navigationTitle("Capture")
+            .sheet(item: $panel) { panel in
+                switch panel {
+                case .history:
+                    DailyLogHistoryView(instances: instances, composer: composer, initialDate: appState.dailyLogCaptureDate)
+                case .review:
+                    BrainReviewView(instances: instances)
+                }
+            }
             .onChange(of: dictation.transcript) {
                 composer.receiveTranscript(dictation.transcript)
             }
@@ -50,7 +64,8 @@ struct CaptureView: View {
     private var captureSelection: CaptureComposerModel.Selection {
         .init(profileID: selectedInstance?.localID,
               destination: appState.captureDestination,
-              date: appState.dailyLogCaptureDate)
+              date: appState.dailyLogCaptureDate,
+              endpoint: selectedInstance?.baseURLString)
     }
 
     private var captureComposer: some View {
@@ -73,6 +88,18 @@ struct CaptureView: View {
                     ), displayedComponents: .date)
                         .datePickerStyle(.compact)
                 }
+
+                Button {
+                    dictation.stop()
+                    panel = appState.captureDestination == .dailyLog ? .history : .review
+                } label: {
+                    if appState.captureDestination == .dailyLog {
+                        Label("Browse history", systemImage: "clock.arrow.circlepath")
+                    } else {
+                        Label("Needs review", systemImage: "tray")
+                    }
+                }
+                .accessibilityIdentifier(appState.captureDestination == .dailyLog ? "daily-log-history" : "brain-needs-review")
 
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $composer.text)

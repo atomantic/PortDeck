@@ -1,0 +1,115 @@
+import Foundation
+import Observation
+import UserNotifications
+
+struct PostPracticeReminderDestination: Identifiable, Codable, Equatable {
+    let profileID: UUID
+    let profileName: String
+
+    var id: UUID { profileID }
+}
+
+@MainActor
+protocol PostPracticeReminderScheduling {
+    func schedule(destination: PostPracticeReminderDestination, minutes: Int) async throws
+    func remove()
+}
+
+struct PostPracticeReminderScheduler: PostPracticeReminderScheduling {
+    nonisolated static let identifier = "post-practice-reminder"
+    private nonisolated static let profileKey = "profile-id"
+    private nonisolated static let nameKey = "profile-name"
+
+    private let center = UNUserNotificationCenter.current()
+
+    func schedule(destination: PostPracticeReminderDestination, minutes: Int) async throws {
+        let status = await center.notificationSettings().authorizationStatus
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            break
+        case .notDetermined:
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                throw PostPracticeReminderError.notificationsDisabled
+            }
+        default:
+            throw PostPracticeReminderError.notificationsDisabled
+        }
+        try await center.add(Self.request(destination: destination, minutes: minutes))
+    }
+
+    func remove() {
+        center.removePendingNotificationRequests(withIdentifiers: [Self.identifier])
+    }
+
+    static func request(destination: PostPracticeReminderDestination, minutes: Int) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "Time for POST practice"
+        content.body = "Open \(destination.profileName) for a short multiplication drill."
+        content.sound = .default
+        content.userInfo = [profileKey: destination.profileID.uuidString, nameKey: destination.profileName]
+        let time = DateComponents(hour: minutes / 60, minute: minutes % 60)
+        return UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: true)
+        )
+    }
+
+    nonisolated static func destination(for request: UNNotificationRequest) -> PostPracticeReminderDestination? {
+        guard request.identifier == identifier,
+              let value = request.content.userInfo[profileKey] as? String,
+              let profileID = UUID(uuidString: value),
+              let profileName = request.content.userInfo[nameKey] as? String else { return nil }
+        return PostPracticeReminderDestination(profileID: profileID, profileName: profileName)
+    }
+}
+
+enum PostPracticeReminderError: LocalizedError {
+    case notificationsDisabled
+
+    var errorDescription: String? {
+        "Notifications are disabled for PortOS. Enable them in Settings to receive POST practice reminders."
+    }
+}
+
+@MainActor
+@Observable
+final class PostPracticeReminderSettings {
+    struct Configuration: Codable, Equatable {
+        let destination: PostPracticeReminderDestination
+        let minutes: Int
+    }
+
+    private(set) var configuration: Configuration?
+    private(set) var isUpdating = false
+    private let defaults: UserDefaults?
+    private let scheduler: (any PostPracticeReminderScheduling)?
+    private static let key = "postPracticeReminder"
+
+    init(defaults: UserDefaults?, scheduler: (any PostPracticeReminderScheduling)? = nil) {
+        self.defaults = defaults
+        self.scheduler = defaults == nil ? nil : scheduler ?? PostPracticeReminderScheduler()
+        self.configuration = defaults?.data(forKey: Self.key).flatMap {
+            try? JSONDecoder().decode(Configuration.self, from: $0)
+        }
+    }
+
+    func set(destination: PostPracticeReminderDestination, time: Date) async throws {
+        guard let scheduler, !isUpdating else { return }
+        isUpdating = true
+        defer { isUpdating = false }
+        let components = Calendar.current.dateComponents([.hour, .minute], from: time)
+        let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        try await scheduler.schedule(destination: destination, minutes: minutes)
+        let new = Configuration(destination: destination, minutes: minutes)
+        defaults?.set(try JSONEncoder().encode(new), forKey: Self.key)
+        configuration = new
+    }
+
+    func remove(for profileID: UUID) {
+        guard !isUpdating, configuration?.destination.profileID == profileID else { return }
+        scheduler?.remove()
+        configuration = nil
+        defaults?.removeObject(forKey: Self.key)
+    }
+}
