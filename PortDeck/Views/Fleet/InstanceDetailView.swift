@@ -22,6 +22,42 @@ struct InstanceDetailView: View {
     @State private var showingDeleteConfirmation = false
     @State private var peerToRemove: FederationPeer?
 
+    private var companionTools: some View {
+        PortPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                NavigationLink {
+                    ReviewHubView(instance: instance).id(instance.route)
+                } label: {
+                    toolLabel("Review Hub", icon: "tray.full")
+                }
+                Divider()
+                NavigationLink {
+                    PostPracticeView(instance: instance).id(instance.route)
+                } label: {
+                    toolLabel("POST practice", icon: "brain.head.profile")
+                }
+                Divider()
+                NavigationLink {
+                    MediaJobsView(instance: instance).id(instance.route)
+                } label: {
+                    toolLabel("Media jobs", icon: "film.stack")
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func toolLabel(_ title: String, icon: String) -> some View {
+        HStack {
+            Image(systemName: icon).frame(width: 26).foregroundStyle(Color.portAccent)
+            Text(title).font(.headline)
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -33,6 +69,7 @@ struct InstanceDetailView: View {
                             .id("fleetRemovalError")
                     }
                     if let message { InlineMessage(text: message, kind: .error) }
+                    companionTools
                     connectionPanel
                     remoteDesktopPanel
                     federationPanel

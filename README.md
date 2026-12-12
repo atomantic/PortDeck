@@ -21,12 +21,21 @@ The app is now fleet-first. It connects directly to one or more PortOS instances
 - Add, connect, probe, sync, enable/disable, full-mirror, and remove federation peers
 - View and control a configured PortOS machine through a full-screen VNC session with touch pointer and software-keyboard controls
 - Capture typed or on-device dictated text to Brain and Daily Log
-- Queue a native CoS user task to one configured profile, optionally pinned to a server-advertised federated runner
+- Browse dated journal entries, append to an existing day and file Brain captures that need review
+- Save a link or selected text through the iOS share sheet, then confirm the destination in PortOS
+- Open a Fleet instance to snooze Review Hub items, practice POST multiplication with an optional daily reminder, or monitor media jobs
+- Queue a native CoS user task to one configured profile, optionally pinned to a server-advertised federated runner, and track its status from the receipt or recent tasks
 - Load `/api/palette/manifest` and generate native forms for the server's palette-safe actions
 - Open read-only actions (recent Brain entries, goals, PM2 status, calendar, …) as live pages that fetch on open, render the returned records, and widen the window by parameter or by scrolling
 - Handle older PortOS health payloads that predate `name` and `authRequired`
 
 The previous Recall session-recording, audio-retention, analysis, and memory-extraction product has been removed. The new privacy boundary still permits a future explicit capture mode that uploads audio directly to the selected user-owned PortOS instance for processing; PortDeck does not require a PortDeck-operated relay service.
+
+## Share to Brain
+
+In Safari or another app, share one web link or a text selection to **PortOS**. For a bookmark, add an optional note. **Save draft** leaves the item on this device. Open PortOS, check the destination name and address, then choose **Send to Brain**. A repository link can cause PortOS to clone the repository. If delivery is uncertain, check Brain before retrying.
+
+The app and its Share extension use a dedicated Keychain access group for pending drafts. Both targets need the same signing team. Drafts expire after 24 hours and are removed on the next access. The extension has no access to the app’s operator sessions, passwords or Tailcat pairings.
 
 ## Test against a native PortOS instance
 

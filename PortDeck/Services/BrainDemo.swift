@@ -1,13 +1,13 @@
 import Foundation
 
-enum BrainDemo {
-    private static let logPath = "/api/brain/daily-log"
-    private static let inboxPath = "/api/brain/inbox"
-    private static let sampleDate = "2026-07-16"
-    private static let sampleLog = "Finished the federation check across Atlas and Home Lab. The field kit joins the next round."
-    private static let firstID = "A7100000-0000-4000-8000-000000000067"
-    private static let secondID = "A7100000-0000-4000-8000-000000000068"
-    private static let state = State()
+struct BrainDemo: Sendable {
+    private let logPath = "/api/brain/daily-log"
+    private let inboxPath = "/api/brain/inbox"
+    private let sampleDate = "2026-07-16"
+    private let sampleLog = "Finished the federation check across Atlas and Home Lab. The field kit joins the next round."
+    private let firstID = "A7100000-0000-4000-8000-000000000067"
+    private let secondID = "A7100000-0000-4000-8000-000000000068"
+    private let state = State()
 
     private final class State: @unchecked Sendable {
         let lock = NSLock()
@@ -15,7 +15,7 @@ enum BrainDemo {
         var resolved: [String: [String: String]] = [:]
     }
 
-    static func response(for request: URLRequest) -> (Int, String)? {
+    func response(for request: URLRequest) -> (Int, String)? {
         guard let url = request.url, let host = url.host else { return nil }
         let path = url.path
         let method = request.httpMethod
@@ -64,7 +64,7 @@ enum BrainDemo {
         }
     }
 
-    private static func segments(host: String, date: String) -> [String] {
+    private func segments(host: String, date: String) -> [String] {
         let initial: [String]
         switch date {
         case sampleDate: initial = [sampleLog]
@@ -75,7 +75,7 @@ enum BrainDemo {
         return initial + (state.appended[host]?[date] ?? [])
     }
 
-    private static func logBody(host: String, date: String, appended: Bool = false) -> String {
+    private func logBody(host: String, date: String, appended: Bool = false) -> String {
         let text = segments(host: host, date: date)
         var entry: [String: JSONValue] = [
             "content": .string(text.joined(separator: "\n\n")),
@@ -85,7 +85,7 @@ enum BrainDemo {
         return JSONValue.object(["date": .string(date), "entry": text.isEmpty ? .null : .object(entry)]).compactJSON
     }
 
-    private static func inboxItem(_ id: String, host: String) -> JSONValue {
+    private func inboxItem(_ id: String, host: String) -> JSONValue {
         .object([
             "id": .string(id),
             "status": .string(state.resolved[host]?[id] == nil ? "needs_review" : "filed"),
@@ -100,7 +100,7 @@ enum BrainDemo {
         ])
     }
 
-    private static func payload(_ request: URLRequest) -> [String: JSONValue]? {
+    private func payload(_ request: URLRequest) -> [String: JSONValue]? {
         guard let body = request.httpBody else { return nil }
         return try? JSONDecoder().decode([String: JSONValue].self, from: body)
     }

@@ -143,6 +143,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
     case instancePasswordRequired
     case rateLimited(String)
     case missingSession
+    case reviewCursorExpired
     case invalidResponse
     case redirectedOutsideInstance
     case server(status: Int, message: String)
@@ -156,6 +157,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
         case .instancePasswordRequired: Self.instancePasswordMessage(for: "this PortOS instance")
         case .rateLimited(let message): message
         case .missingSession: "PortOS accepted the password but did not start a session. Update PortOS and try again."
+        case .reviewCursorExpired: "The review list changed. Refresh to load the latest items."
         case .invalidResponse: "The host did not return a valid HTTP response."
         case .redirectedOutsideInstance: "This PortOS instance redirected to a different server. Update its configured endpoint before trying again."
         case .server(let status, let message): "PortOS returned HTTP \(status): \(message)"
@@ -167,7 +169,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
     /// The server answered, so the instance is reachable even though this call failed.
     var instanceWasReachable: Bool {
         switch self {
-        case .forbidden, .instancePasswordRequired, .rateLimited: true
+        case .forbidden, .instancePasswordRequired, .rateLimited, .reviewCursorExpired: true
         default: false
         }
     }
@@ -435,7 +437,16 @@ struct PortOSAPIClient: Sendable {
         )
     }
 
-    private func request<Response: Decodable>(
+    /// URLComponents escapes the path. Reject separators and dot segments
+    /// before putting an opaque server identifier into a route.
+    static func pathID(_ id: String) throws -> String {
+        guard !id.isEmpty, id != ".", id != "..",
+              id.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\?#%").union(.controlCharacters)) == nil
+        else { throw PortOSAPIError.invalidResponse }
+        return id
+    }
+
+    func request<Response: Decodable>(
         baseURL: URL,
         path: String,
         queryItems: [URLQueryItem]? = nil,
@@ -535,6 +546,7 @@ struct PortOSAPIClient: Sendable {
         case (400, "AUTH_NOT_ENABLED"): return .instancePasswordRequired
         case (403, "HOST_CONTROL_FORBIDDEN") where passwordFree: return .instancePasswordRequired
         case (403, let code): return .forbidden(code: code, message: message)
+        case (409, "CURSOR_EXPIRED"): return .reviewCursorExpired
         case (429, "AUTH_RATE_LIMITED"): return .rateLimited(message)
         default: return .server(status: status, message: message)
         }
@@ -553,7 +565,11 @@ struct PortOSAPIClient: Sendable {
             throw PortOSAPIError.invalidResponse
         }
         components.path = path
-        if let queryItems { components.queryItems = queryItems }
+        if let queryItems {
+            components.queryItems = queryItems
+            // A literal plus in an opaque cursor is data, even for form-style parsers.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = components.url else { throw PortOSAPIError.invalidResponse }
         return url
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Fixture state is private to the offline transport and independent for each demo host.
-enum OperatorDemo {
+struct OperatorDemo: Sendable {
     private final class State: @unchecked Sendable {
         struct TaskFixture {
             let description: String
@@ -32,9 +32,9 @@ enum OperatorDemo {
         var hosts: [String: Host] = [:]
     }
 
-    private static let state = State()
+    private let state = State()
 
-    static func response(for request: URLRequest) -> (Int, String)? {
+    func response(for request: URLRequest) -> (Int, String)? {
         guard let url = request.url, let host = url.host,
               let method = request.httpMethod else { return nil }
         let path = url.path
@@ -60,7 +60,7 @@ enum OperatorDemo {
         }
     }
 
-    private static func tasks(
+    private func tasks(
         method: String, path: String, host: String, query: [URLQueryItem], params: [String: String],
         fixtures: inout State.Host
     ) -> (Int, String)? {
@@ -96,7 +96,7 @@ enum OperatorDemo {
         return nil
     }
 
-    private static func sharedTask(on host: String, id: String) -> [String: Any] {
+    private func sharedTask(on host: String, id: String) -> [String: Any] {
         let title = if host.hasPrefix("home-lab") {
             "Verify last night's backup"
         } else if host.hasPrefix("field-kit") {
@@ -107,7 +107,7 @@ enum OperatorDemo {
         return ["id": id, "description": title, "status": "in_progress"]
     }
 
-    private static func review(
+    private func review(
         method: String, path: String, host: String, query: [URLQueryItem], params: [String: String],
         fixtures: inout State.Host
     ) -> (Int, String)? {
@@ -168,7 +168,7 @@ enum OperatorDemo {
         return json(200, payload)
     }
 
-    private static func json(_ status: Int, _ value: [String: Any]) -> (Int, String) {
+    private func json(_ status: Int, _ value: [String: Any]) -> (Int, String) {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: .sortedKeys) else {
             return (500, #"{"message":"Invalid demo fixture"}"#)
         }

@@ -1,6 +1,6 @@
 import Foundation
 
-enum PracticeMediaDemo {
+struct PracticeMediaDemo: Sendable {
     private final class PracticeRuns: @unchecked Sendable {
         let lock = NSLock()
         var idsByHost: [String: Set<UUID>] = [:]
@@ -14,9 +14,9 @@ enum PracticeMediaDemo {
         }
     }
 
-    private static let runs = PracticeRuns()
+    private let runs = PracticeRuns()
 
-    static func response(for request: URLRequest) -> (Int, String)? {
+    func response(for request: URLRequest) -> (Int, String)? {
         guard let url = request.url else { return nil }
         let host = url.host ?? ""
         switch (request.httpMethod ?? "GET", url.path) {
@@ -48,8 +48,8 @@ enum PracticeMediaDemo {
         }
     }
 
-    private static let running = #"{"id":"demo-video","kind":"video","status":"running","statusMsg":"Rendering frames","progress":0.64}"#
-    private static let queued = #"{"id":"demo-image","kind":"image","status":"queued","statusMsg":"Waiting for the GPU"}"#
-    private static let failed = #"{"id":"demo-upscale","kind":"video-upscale","status":"failed","statusMsg":"The renderer ran out of memory"}"#
-    private static let canceled = #"{"id":"demo-canceled","kind":"video","status":"canceled","statusMsg":"Canceled while queued"}"#
+    private let running = #"{"id":"demo-video","kind":"video","status":"running","statusMsg":"Rendering frames","progress":0.64}"#
+    private let queued = #"{"id":"demo-image","kind":"image","status":"queued","statusMsg":"Waiting for the GPU"}"#
+    private let failed = #"{"id":"demo-upscale","kind":"video-upscale","status":"failed","statusMsg":"The renderer ran out of memory"}"#
+    private let canceled = #"{"id":"demo-canceled","kind":"video","status":"canceled","statusMsg":"Canceled while queued"}"#
 }
