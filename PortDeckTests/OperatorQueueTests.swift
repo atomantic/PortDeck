@@ -110,6 +110,10 @@ final class OperatorQueueTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.id), ["current", "next"])
         let requests = await transport.requests
         XCTAssertEqual(requests.map { query($0).first { $0.name == "cursor" }?.value }, [nil, "expired+/=", nil, "fresh+/="])
+        XCTAssertEqual(requests.filter { query($0).contains { $0.name == "cursor" } }.count, 2)
+        XCTAssertTrue(requests.filter { query($0).contains { $0.name == "cursor" } }.allSatisfy {
+            $0.url?.absoluteString.contains("%2B") == true
+        })
         XCTAssertTrue(requests.allSatisfy {
             query($0).contains(URLQueryItem(name: "view", value: "today"))
                 && query($0).contains(URLQueryItem(name: "limit", value: "20"))
