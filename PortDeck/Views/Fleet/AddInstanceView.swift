@@ -198,12 +198,12 @@ struct AddInstanceView: View {
 
             let instance = PortOSInstance(baseURL: discoveredURL, localLabel: localLabel, health: health)
             instance.authRequired = requiresPassword
-            if requiresPassword { try appState.credentials.setPassword(password, for: instance.localID) }
-            modelContext.insert(instance)
-            try modelContext.save()
-            appState.syncFleetIfEnabled(modelContext: modelContext)
+            try await appState.saveFleetProfile(
+                instance, password: requiresPassword ? password : nil, modelContext: modelContext, inserting: true
+            )
             appState.select(instance)
             dismiss()
+            await appState.syncFleetIfEnabled(modelContext: modelContext)
         } catch {
             // Do not leave a session behind for a profile that was never saved.
             if openedSession { await appState.api.endSession(baseURL: discoveredURL) }

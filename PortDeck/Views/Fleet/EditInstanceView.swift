@@ -121,21 +121,19 @@ struct EditInstanceView: View {
                 )
                 confirmedName = identity.name ?? trimmedRemoteName
             }
-            if requiresPassword {
-                try appState.credentials.setPassword(password, for: instance.localID)
-            } else {
-                try appState.credentials.removePassword(for: instance.localID)
+            try await appState.saveFleetProfile(
+                instance, password: requiresPassword ? password : nil, modelContext: modelContext
+            ) {
+                instance.baseURLString = baseURL.absoluteString
+                instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                instance.apply(health: health)
+                instance.authRequired = requiresPassword
+                if let confirmedName { instance.remoteName = confirmedName }
+                instance.markSyncMetadataChanged()
             }
-            instance.baseURLString = baseURL.absoluteString
-            instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-            instance.apply(health: health)
-            instance.authRequired = requiresPassword
-            if let confirmedName { instance.remoteName = confirmedName }
-            instance.markSyncMetadataChanged()
-            try modelContext.save()
-            appState.syncFleetIfEnabled(modelContext: modelContext)
             onSaved()
             dismiss()
+            await appState.syncFleetIfEnabled(modelContext: modelContext)
         } catch {
             if case PortOSAPIError.authenticationRequired = error { needsPassword = true }
             errorMessage = error.portOSDescription(instanceName: instance.displayName)

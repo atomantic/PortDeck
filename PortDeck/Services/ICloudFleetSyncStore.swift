@@ -54,6 +54,8 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
 
         var profiles: [UUID: SyncedInstanceProfile] = [:]
         for item in rawItems {
+            // An opt-out or profile change can supersede a long scan.
+            try Task.checkCancellation()
             guard let account = item[kSecAttrAccount as String] as? String else {
                 throw CredentialStoreError.invalidData
             }

@@ -213,54 +213,54 @@ final class KeychainCredentialStoreTests: XCTestCase {
 
 @MainActor
 final class CredentialSyncWorkflowTests: XCTestCase {
-    func testOptInAndOutPersistPreferenceAndRetainReadablePasswords() throws {
-        try withFixture { fixture in
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+    func testOptInAndOutPersistPreferenceAndRetainReadablePasswords() async throws {
+        try await withFixture { fixture in
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             fixture.assertPreference(true)
             fixture.assertPasswordCopies(local: false, cloud: true)
             XCTAssertEqual(fixture.fleet.profiles.map(\.localID), [fixture.id])
 
-            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
             fixture.assertPreference(false)
             fixture.assertPasswordCopies(local: true, cloud: true)
         }
     }
 
-    func testFailedOptInWriteAndDeletePreservePreferenceAndReadablePasswords() throws {
+    func testFailedOptInWriteAndDeletePreservePreferenceAndReadablePasswords() async throws {
         for operation in [InMemoryKeychainItemClient.Operation.add, .delete] {
-            try withFixture { fixture in
+            try await withFixture { fixture in
                 fixture.client.failures = [.init(operation: operation, status: errSecAuthFailed)]
-                XCTAssertThrowsError(try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context))
+                await assertAsyncThrows(try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context))
                 fixture.assertPreference(false)
                 fixture.assertPasswordCopies(local: true, cloud: operation == .delete)
                 XCTAssertTrue(fixture.fleet.profiles.isEmpty)
-                _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+                _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
                 fixture.assertPreference(true)
                 fixture.assertPasswordCopies(local: false, cloud: true)
             }
         }
     }
 
-    func testFleetReadFailurePreventsUploadAndSaveFailurePreservesReadablePassword() throws {
+    func testFleetReadFailurePreventsUploadAndSaveFailurePreservesReadablePassword() async throws {
         for failOnSave in [false, true] {
-            try withFixture { fixture in
+            try await withFixture { fixture in
                 fixture.fleet.failOnSave = failOnSave
                 fixture.fleet.shouldFail = true
-                XCTAssertThrowsError(try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context))
+                await assertAsyncThrows(try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context))
                 fixture.assertPreference(false)
                 fixture.assertPasswordCopies(local: !failOnSave, cloud: failOnSave)
                 fixture.fleet.shouldFail = false
-                _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+                _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
                 fixture.assertPreference(true)
                 fixture.assertPasswordCopies(local: false, cloud: true)
             }
         }
     }
 
-    func testRejoiningSyncDoesNotOverwriteANewerRemotePassword() throws {
-        try withFixture { fixture in
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
-            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+    func testRejoiningSyncDoesNotOverwriteANewerRemotePassword() async throws {
+        try await withFixture { fixture in
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
             let remote = PortOSInstance(syncedProfile: try XCTUnwrap(fixture.fleet.profiles.first))
             remote.markSyncMetadataChanged(at: remote.syncUpdatedAt.addingTimeInterval(10))
             fixture.fleet.profiles = [SyncedInstanceProfile(instance: remote)]
@@ -269,50 +269,50 @@ final class CredentialSyncWorkflowTests: XCTestCase {
             try otherDevice.setPassword("updated", for: fixture.id)
             // The other device cannot see or delete this phone's local copy.
             try fixture.credentials.setPassword("obsolete", for: fixture.id)
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             XCTAssertEqual(try fixture.credentials.password(for: fixture.id), "updated")
             XCTAssertEqual(try otherDevice.password(for: fixture.id), "updated")
         }
     }
 
-    func testMovedRemoteProfileCannotUsePreviousDevicePasswordWhileWaitingForSync() throws {
-        try withFixture { fixture in
+    func testMovedRemoteProfileCannotUsePreviousDevicePasswordWhileWaitingForSync() async throws {
+        try await withFixture { fixture in
             let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<PortOSInstance>()).first)
             let remote = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: local))
             remote.baseURLString = "https://new.example:5555"
             remote.markSyncMetadataChanged(at: local.syncUpdatedAt.addingTimeInterval(5))
             fixture.fleet.profiles = [SyncedInstanceProfile(instance: remote)]
 
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             XCTAssertEqual(local.baseURLString, remote.baseURLString)
             XCTAssertNil(try fixture.credentials.password(for: fixture.id))
         }
     }
 
-    func testAutomaticSyncErrorStaysVisibleUntilRetryOrOptOut() throws {
-        try withFixture { fixture in
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+    func testAutomaticSyncErrorStaysVisibleUntilRetryOrOptOut() async throws {
+        try await withFixture { fixture in
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             fixture.fleet.shouldFail = true
-            fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+            await fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
             XCTAssertNotNil(fixture.app.fleetSyncError)
             fixture.fleet.shouldFail = false
-            _ = try fixture.app.synchronizeFleet(modelContext: fixture.context)
+            _ = try await fixture.app.synchronizeFleet(modelContext: fixture.context)
             XCTAssertNil(fixture.app.fleetSyncError)
             fixture.fleet.shouldFail = true
-            fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
-            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            await fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
             XCTAssertNil(fixture.app.fleetSyncError)
         }
     }
 
-    func testFailedOptOutPreservesEnabledPreferenceAndCloudPassword() throws {
-        try withFixture { fixture in
-            _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+    func testFailedOptOutPreservesEnabledPreferenceAndCloudPassword() async throws {
+        try await withFixture { fixture in
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             fixture.client.failures = [.init(operation: .add, status: errSecAuthFailed)]
-            XCTAssertThrowsError(try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context))
+            await assertAsyncThrows(try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context))
             fixture.assertPreference(true)
             fixture.assertPasswordCopies(local: false, cloud: true)
-            _ = try fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
             fixture.assertPreference(false)
             fixture.assertPasswordCopies(local: true, cloud: true)
         }
@@ -326,7 +326,7 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         let key = "https://fixture.example:5555"
         await fixture.app.api.sessions.seed("device-session-token", for: key)
 
-        _ = try fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+        _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
 
         fixture.assertPasswordCopies(local: false, cloud: true)
         let service = OperatorSessionKeychain.defaultService
@@ -337,11 +337,11 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         XCTAssertFalse(payload.contains("device-session-token"))
     }
 
-    private func withFixture(_ run: (CredentialWorkflowFixture) throws -> Void) throws {
+    private func withFixture(_ run: (CredentialWorkflowFixture) async throws -> Void) async throws {
         let suite = "CredentialSyncWorkflowTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        try run(CredentialWorkflowFixture(defaults: defaults))
+        try await run(CredentialWorkflowFixture(defaults: defaults))
     }
 }
 

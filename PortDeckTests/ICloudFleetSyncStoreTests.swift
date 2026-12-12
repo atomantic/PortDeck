@@ -37,7 +37,7 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
                           loaded.first { $0.localID == profiles[1].localID }?.updatedAt)
     }
 
-    func testPersistedNewerSameSecondEditWinsAcrossRepeatedSyncs() throws {
+    func testPersistedNewerSameSecondEditWinsAcrossRepeatedSyncs() async throws {
         let context = try makeContext()
         let local = makeInstance(updatedAt: Date(timeIntervalSince1970: 100.4), label: "Earlier local")
         context.insert(local)
@@ -47,15 +47,17 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         try store.saveProfiles([SyncedInstanceProfile(instance: remote)])
         let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
 
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .init(imported: 0, updated: 1, deleted: 0))
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result, .init(imported: 0, updated: 1, deleted: 0))
         XCTAssertEqual(local.localLabel, "Later remote")
         XCTAssertEqual(local.syncUpdatedAt, remote.syncUpdatedAt)
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .noChanges)
+        let repeated = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(repeated, .noChanges)
         XCTAssertEqual(try store.loadProfiles().first?.localLabel, "Later remote")
         XCTAssertEqual(try store.loadProfiles().first?.updatedAt, remote.syncUpdatedAt)
     }
 
-    func testPersistedNewerSameSecondTombstoneDeletesCredentialAndStaysDeleted() throws {
+    func testPersistedNewerSameSecondTombstoneDeletesCredentialAndStaysDeleted() async throws {
         let context = try makeContext()
         let local = makeInstance(updatedAt: Date(timeIntervalSince1970: 100.4))
         let localID = local.localID
@@ -68,11 +70,13 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         credentials.passwords[localID] = "secret"
         let coordinator = FleetSyncCoordinator(store: store, credentials: credentials)
 
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .init(imported: 0, updated: 0, deleted: 1))
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result, .init(imported: 0, updated: 0, deleted: 1))
         XCTAssertTrue(try context.fetch(FetchDescriptor<PortOSInstance>()).isEmpty)
         XCTAssertNil(credentials.passwords[localID])
         XCTAssertEqual(credentials.removedInstanceIDs, [localID])
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .noChanges)
+        let repeated = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(repeated, .noChanges)
         XCTAssertTrue(try context.fetch(FetchDescriptor<PortOSInstance>()).isEmpty)
         XCTAssertEqual(try store.loadProfiles().first?.deletedAt, deletedAt)
         XCTAssertEqual(credentials.removedInstanceIDs, [localID])
@@ -157,7 +161,7 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         }
     }
 
-    func testUnchangedSyncDoesNotWriteAndEditingOneProfileOnlyUpdatesItsItem() throws {
+    func testUnchangedSyncDoesNotWriteAndEditingOneProfileOnlyUpdatesItsItem() async throws {
         let context = try makeContext()
         let client = InMemoryKeychainItemClient()
         let coordinator = FleetSyncCoordinator(store: makeStore(client), credentials: TrackingCredentials())
@@ -165,21 +169,21 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         let second = makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 101.456))
         context.insert(first)
         context.insert(second)
-        _ = try coordinator.synchronize(modelContext: context)
+        _ = try await coordinator.synchronize(modelContext: context)
         let baseline = client.calls.count
         first.apply(health: PortOSHealth(status: "ok", hostname: "fresh", name: "Live", authRequired: true))
-        _ = try coordinator.synchronize(modelContext: context)
+        _ = try await coordinator.synchronize(modelContext: context)
         XCTAssertTrue(client.calls.dropFirst(baseline).allSatisfy { $0.operation == .read })
 
         second.localLabel = "Changed"
         second.markSyncMetadataChanged()
-        _ = try coordinator.synchronize(modelContext: context)
+        _ = try await coordinator.synchronize(modelContext: context)
         let writes = client.calls.dropFirst(baseline).filter { $0.operation != .read }
         XCTAssertEqual(writes.map(\.operation), [.update])
         XCTAssertEqual(writes.first?.query[kSecAttrAccount as String] as? String, second.localID.uuidString)
     }
 
-    func testEqualTimestampDeletionSurvivesStaleSaveAndRemovesLocalRow() throws {
+    func testEqualTimestampDeletionSurvivesStaleSaveAndRemovesLocalRow() async throws {
         let context = try makeContext()
         let store = makeStore(InMemoryKeychainItemClient())
         let date = Date(timeIntervalSinceReferenceDate: 123)
@@ -190,19 +194,20 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         try store.saveProfiles([SyncedInstanceProfile(instance: local, deletedAt: date)])
         try store.saveProfiles([stale])
         let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context).deleted, 1)
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result.deleted, 1)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
         XCTAssertEqual(try store.loadProfiles().first?.deletedAt, date)
     }
 
-    func testDeletionOnSlowerDeviceWinsAgainstFutureRemoteEdit() throws {
+    func testDeletionOnSlowerDeviceWinsAgainstFutureRemoteEdit() async throws {
         let store = makeStore(InMemoryKeychainItemClient())
         let local = makeInstance(updatedAt: .now)
         let future = local.syncUpdatedAt.addingTimeInterval(86_400)
         let remote = makeInstance(localID: local.localID, updatedAt: future, label: "Faster device")
         try store.saveProfiles([SyncedInstanceProfile(instance: remote)])
 
-        try FleetSyncCoordinator(store: store, credentials: TrackingCredentials()).recordDeletion(local)
+        try await FleetSyncCoordinator(store: store, credentials: TrackingCredentials()).recordDeletion(local)
         let deletedAt = try XCTUnwrap(store.loadProfiles().first?.deletedAt)
         XCTAssertGreaterThanOrEqual(deletedAt, future)
 
@@ -210,8 +215,10 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         otherContext.insert(remote)
         try otherContext.save()
         let other = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
-        XCTAssertEqual(try other.synchronize(modelContext: otherContext).deleted, 1)
-        XCTAssertEqual(try other.synchronize(modelContext: otherContext), .noChanges)
+        let result = try await other.synchronize(modelContext: otherContext)
+        XCTAssertEqual(result.deleted, 1)
+        let repeated = try await other.synchronize(modelContext: otherContext)
+        XCTAssertEqual(repeated, .noChanges)
         XCTAssertEqual(try otherContext.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
         XCTAssertEqual(try store.loadProfiles().first?.deletedAt, deletedAt)
     }

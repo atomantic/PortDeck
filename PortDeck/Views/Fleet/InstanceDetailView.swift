@@ -16,6 +16,7 @@ struct InstanceDetailView: View {
     @State private var isRefreshing = false
     @State private var busyPeerID: String?
     @State private var message: String?
+    @State private var isRemoving = false
     @State private var removalError: String?
     @State private var removalFailureCount = 0
     @State private var showingEdit = false
@@ -60,6 +61,7 @@ struct InstanceDetailView: View {
                     .accessibilityLabel("Edit instance")
             }
         }
+        .disabled(isRemoving)
         .sheet(isPresented: $showingEdit) {
             EditInstanceView(instance: instance) {
                 topology = nil
@@ -79,7 +81,7 @@ struct InstanceDetailView: View {
             isPresented: $showingDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Remove from PortDeck", role: .destructive) { removeInstance() }
+            Button("Remove from PortDeck", role: .destructive) { Task { await removeInstance() } }
         } message: {
             Text(instance.usesTailcat
                 ? "This removes this device's Tailcat pairing and password. It does not revoke access on PortOS. Revoke the device or replace the server capability there if this phone was lost."
@@ -407,10 +409,13 @@ struct InstanceDetailView: View {
         }
     }
 
-    private func removeInstance() {
+    private func removeInstance() async {
+        guard !isRemoving else { return }
+        isRemoving = true
+        defer { isRemoving = false }
         removalError = nil
         do {
-            try appState.removeFleetInstance(instance, modelContext: modelContext)
+            try await appState.removeFleetInstance(instance, modelContext: modelContext)
             dismiss()
         } catch {
             removalError = "Unable to remove instance: \(error.localizedDescription) Try again."

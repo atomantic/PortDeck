@@ -4,13 +4,13 @@ import XCTest
 
 @MainActor
 final class FleetSyncCoordinatorTests: XCTestCase {
-    func testImportsRemoteFleetProfile() throws {
+    func testImportsRemoteFleetProfile() async throws {
         let context = try makeContext()
         let remote = makeInstance(label: "Studio", updatedAt: Date(timeIntervalSince1970: 200))
         let store = FakeFleetSyncStore(profiles: [SyncedInstanceProfile(instance: remote)])
         let credentials = FakeCredentialStore()
 
-        let result = try FleetSyncCoordinator(store: store, credentials: credentials)
+        let result = try await FleetSyncCoordinator(store: store, credentials: credentials)
             .synchronize(modelContext: context)
 
         let instances = try context.fetch(FetchDescriptor<PortOSInstance>())
@@ -19,7 +19,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(result, FleetSyncSummary(imported: 1, updated: 0, deleted: 0))
     }
 
-    func testNewerRemoteProfileUpdatesLocalProfile() throws {
+    func testNewerRemoteProfileUpdatesLocalProfile() async throws {
         let context = try makeContext()
         let localID = UUID()
         let local = makeInstance(
@@ -37,14 +37,14 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         )
         let store = FakeFleetSyncStore(profiles: [SyncedInstanceProfile(instance: remote)])
 
-        let result = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore())
+        let result = try await FleetSyncCoordinator(store: store, credentials: FakeCredentialStore())
             .synchronize(modelContext: context)
 
         XCTAssertEqual(local.localLabel, "New label")
         XCTAssertEqual(result, FleetSyncSummary(imported: 0, updated: 1, deleted: 0))
     }
 
-    func testNewerRemoteTombstoneDeletesLocalProfileAndCredential() throws {
+    func testNewerRemoteTombstoneDeletesLocalProfileAndCredential() async throws {
         let context = try makeContext()
         let local = makeInstance(label: "Studio", updatedAt: Date(timeIntervalSince1970: 100))
         context.insert(local)
@@ -55,7 +55,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         let credentials = FakeCredentialStore()
         let store = FakeFleetSyncStore(profiles: [tombstone])
 
-        let result = try FleetSyncCoordinator(store: store, credentials: credentials)
+        let result = try await FleetSyncCoordinator(store: store, credentials: credentials)
             .synchronize(modelContext: context)
 
         XCTAssertTrue(try context.fetch(FetchDescriptor<PortOSInstance>()).isEmpty)
@@ -86,7 +86,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         let deletedEndpoint = deleted.baseURLString
 
         let api = PortOSAPIClient(transport: ScriptedTransport { _ in .init() }, sessions: sessions)
-        _ = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore(), api: api)
+        _ = try await FleetSyncCoordinator(store: store, credentials: FakeCredentialStore(), api: api)
             .synchronize(modelContext: context)
 
         XCTAssertEqual(moved.baseURLString, remoteMove.baseURLString)
@@ -102,7 +102,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         XCTAssertFalse(payload.contains("deleted-session") || payload.contains("moved-session"))
     }
 
-    func testNewerLocalProfileWinsAndIsUploaded() throws {
+    func testNewerLocalProfileWinsAndIsUploaded() async throws {
         let context = try makeContext()
         let localID = UUID()
         let local = makeInstance(
@@ -120,7 +120,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         )
         let store = FakeFleetSyncStore(profiles: [SyncedInstanceProfile(instance: remote)])
 
-        let result = try FleetSyncCoordinator(store: store, credentials: FakeCredentialStore())
+        let result = try await FleetSyncCoordinator(store: store, credentials: FakeCredentialStore())
             .synchronize(modelContext: context)
 
         XCTAssertEqual(result, .noChanges)
@@ -128,7 +128,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(local.localLabel, "Phone edit")
     }
 
-    func testICloudOptInMigratesPasswordsAndUploadsFleet() throws {
+    func testICloudOptInMigratesPasswordsAndUploadsFleet() async throws {
         let context = try makeContext()
         let instance = makeInstance(label: "Studio", updatedAt: Date(timeIntervalSince1970: 200))
         context.insert(instance)
@@ -144,7 +144,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
             defaults: defaults
         )
 
-        _ = try appState.setICloudSyncEnabled(true, modelContext: context)
+        _ = try await appState.setICloudSyncEnabled(true, modelContext: context)
 
         XCTAssertTrue(appState.iCloudSyncEnabled)
         XCTAssertEqual(credentials.migrations, [.init(instanceIDs: [instance.localID], toICloud: true)])
