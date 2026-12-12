@@ -118,6 +118,30 @@ final class TaskComposerModelTests: XCTestCase {
         XCTAssertEqual(posts.first?.host, "atlas.example")
     }
 
+    func testSelectingAnotherRouteBeforeItsLookupStartsPreservesUnsentText() async {
+        let transport = RoutingTaskTransport(suspendPosts: true)
+        let api = PortOSAPIClient(transport: transport)
+        let model = TaskComposerModel()
+        let atlas = makeInstance(id: atlasID, host: "atlas.example", serverID: "atlas")
+        let home = makeInstance(id: homeID, host: "home.example", serverID: "home")
+        var selectedRoute = atlas.route
+        await model.load(for: atlas, api: api, credentials: TestCredentialStore())
+        model.description = "Pending draft"
+
+        let submission = Task {
+            await model.submit(to: atlas, api: api, credentials: TestCredentialStore()) { $0 == selectedRoute }
+        }
+        await transport.waitUntilPostStarts()
+        selectedRoute = home.route
+        await transport.releasePost()
+        await submission.value
+
+        XCTAssertEqual(model.description, "Pending draft")
+        XCTAssertEqual(model.createdTaskRoute, atlas.route)
+        let posts = await transport.posts
+        XCTAssertEqual(posts.count, 1)
+    }
+
     func testSuspendedSuccessClearsOnlyUntouchedTaskDraft() async {
         for edit in 0..<3 {
             let transport = RoutingTaskTransport(suspendPosts: true)

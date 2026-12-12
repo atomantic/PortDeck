@@ -90,7 +90,7 @@ final class TaskComposerModel {
         } catch is CancellationError {
             return
         } catch {
-            guard lookupID == requestID, instance.route == route else { return }
+            guard !Task.isCancelled, lookupID == requestID, instance.route == route else { return }
             lookupError = error.portOSDescription(instanceName: instance.displayName)
         }
     }
@@ -98,12 +98,14 @@ final class TaskComposerModel {
     func submit(
         to instance: PortOSInstance,
         api: PortOSAPIClient,
-        credentials: any CredentialStore
+        credentials: any CredentialStore,
+        isCurrentRoute: @MainActor (PortOSInstance.Route) -> Bool = { _ in true }
     ) async {
         let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = instance.route
         let profileName = instance.displayName
-        guard !Task.isCancelled, !trimmed.isEmpty, currentRoute == route, !isSubmitting else { return }
+        guard !Task.isCancelled, !trimmed.isEmpty, currentRoute == route,
+              !isSubmitting, isCurrentRoute(route) else { return }
         submissionRoute = route
         submissionProfileName = profileName
         guard selectedTargetID == nil || (loadedRoute == route && selectedTargetIsValidated) else {
@@ -134,7 +136,9 @@ final class TaskComposerModel {
             createdTask = task
             createdTaskProfileName = profileName
             createdTaskRoute = route
-            if ownership.ownsDraft(submission), instance.route == route { description = "" }
+            if ownership.ownsDraft(submission), instance.route == route, isCurrentRoute(route) {
+                description = ""
+            }
         } catch is CancellationError {
             return
         } catch {

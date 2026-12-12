@@ -154,8 +154,9 @@ struct TasksView: View {
                     guard let instance = selectedInstance else { return }
                     let route = instance.route
                     Task {
-                        guard selectedInstance?.route == route else { return }
-                        await composer.submit(to: instance, api: appState.api, credentials: appState.credentials)
+                        await composer.submit(to: instance, api: appState.api, credentials: appState.credentials) {
+                            selectedInstance?.route == $0
+                        }
                         if selectedInstance?.route == route, composer.createdTaskRoute == route {
                             await refreshHistory()
                         }
