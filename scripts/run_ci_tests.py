@@ -23,6 +23,8 @@ UI_TESTS = tuple(f"PortDeckUITests/{name}()" for name in (
 ))
 EVIDENCE = Path("build/ci-evidence")
 RESULT = EVIDENCE / "tests.xcresult"
+# A cold hosted runner can take over a minute to open a completed result bundle.
+RESULT_TIMEOUT = 180
 
 
 def verify_results(summary, report):
@@ -117,8 +119,8 @@ def main():
                   "-only-testing:PortDeckTests", *[f"-only-testing:PortDeckUITests/{name.removesuffix('()')}" for name in UI_TESTS]], 900, metrics)
         # Preserve the disk-backed first-launch diagnostic gate added in #37.
         verify_test_diagnostics(test_log)
-        summary = json.loads(run_phase("test-summary", ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(RESULT)], 60, metrics))
-        report = json.loads(run_phase("test-tree", ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(RESULT)], 60, metrics))
+        summary = json.loads(run_phase("test-summary", ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(RESULT)], RESULT_TIMEOUT, metrics))
+        report = json.loads(run_phase("test-tree", ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(RESULT)], RESULT_TIMEOUT, metrics))
         metrics["tests"] = verify_results(summary, report)
         metrics["passed_tests"] = summary["passedTests"]
         metrics["xctest_body_seconds"] = sum(n["seconds"] or 0 for n in metrics["tests"].values())

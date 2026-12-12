@@ -41,7 +41,7 @@ final class OperatorSessionStoreTests: XCTestCase {
         XCTAssertNil(keychain.data(account: key))
     }
 
-    func testSynchronousRemovalDeletesOnlyThePersistedItem() throws {
+    func testSynchronousRemovalDeletesUncachedItemAndReportsKeychainFailure() throws {
         let keychain = InMemoryKeychainItemClient()
         keychain.seed(service: service, account: key, data: Data("persisted".utf8), synchronizable: false)
         let store = OperatorSessionFixture.store(keychain)
@@ -50,6 +50,41 @@ final class OperatorSessionStoreTests: XCTestCase {
         XCTAssertNil(keychain.data(account: key))
         keychain.failures = [.init(operation: .delete, status: errSecInteractionNotAllowed)]
         XCTAssertThrowsError(try store.removePersistedToken(for: key))
+    }
+
+    func testSynchronousRemovalClearsCachedAndMemoryOnlyTokens() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        for store in [OperatorSessionFixture.store(keychain), OperatorSessionStore()] {
+            await store.seed("fleetsession", for: key)
+            await store.seed("unrelated", for: "other")
+            XCTAssertEqual(try store.removePersistedToken(for: key), "fleetsession")
+            let current = await store.token(for: key)
+            let unrelated = await store.token(for: "other")
+            XCTAssertNil(current)
+            XCTAssertNil(keychain.data(account: key))
+            XCTAssertEqual(unrelated, "unrelated")
+        }
+    }
+
+    func testSynchronousRemovalPreventsPendingLoginFromRestoringToken() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let gate = LoginGate()
+        let api = PortOSAPIClient(transport: gate, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+        let request = Task { try await api.topology(baseURL: url, password: "secret") }
+        await gate.waitUntilStarted()
+
+        XCTAssertNil(try store.removePersistedToken(for: key))
+        await gate.release(with: "late-session")
+        do {
+            _ = try await request.value
+            XCTFail("A superseded login must not authorize a request")
+        } catch is CancellationError {}
+
+        let current = await store.token(for: key)
+        XCTAssertNil(current)
+        XCTAssertNil(keychain.data(account: key))
     }
 
     func testStaleInvalidationKeepsNewerSession() async {
@@ -146,7 +181,15 @@ actor ScriptedTransport: HTTPTransport {
     }
 }
 
-private actor LoginGate {
+private actor LoginGate: HTTPTransport {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard request.url?.path == "/api/auth/login" else {
+            XCTFail("Unexpected request after cleanup")
+            throw PortOSAPIError.invalidResponse
+        }
+        return OperatorSessionFixture.login(request, token: await run())
+    }
+
     private var calls = 0
     private var started: [CheckedContinuation<Void, Never>] = []
     private var pending: CheckedContinuation<String, Never>?

@@ -92,12 +92,12 @@ struct SettingsView: View {
                     Section {
                         Toggle("Sync fleet and passwords", isOn: Binding(
                             get: { appState.iCloudSyncEnabled },
-                            set: { setICloudSyncEnabled($0) }
+                            set: { enabled in Task { await setICloudSyncEnabled(enabled) } }
                         ))
                         .disabled(isSyncing)
                         if appState.iCloudSyncEnabled {
                             Button {
-                                synchronizeNow()
+                                Task { await synchronizeNow() }
                             } label: {
                                 HStack {
                                     Label("Sync now", systemImage: "arrow.triangle.2.circlepath.icloud")
@@ -190,12 +190,13 @@ struct SettingsView: View {
         }
     }
 
-    private func setICloudSyncEnabled(_ enabled: Bool) {
+    private func setICloudSyncEnabled(_ enabled: Bool) async {
+        guard !isSyncing else { return }
         isSyncing = true
         syncMessage = nil
         defer { isSyncing = false }
         do {
-            let result = try appState.setICloudSyncEnabled(enabled, modelContext: modelContext)
+            let result = try await appState.setICloudSyncEnabled(enabled, modelContext: modelContext)
             syncFailed = false
             syncMessage = enabled
                 ? "iCloud sync is on. \(result.description)"
@@ -206,12 +207,13 @@ struct SettingsView: View {
         }
     }
 
-    private func synchronizeNow() {
+    private func synchronizeNow() async {
+        guard !isSyncing else { return }
         isSyncing = true
         syncMessage = nil
         defer { isSyncing = false }
         do {
-            let result = try appState.synchronizeFleet(modelContext: modelContext)
+            let result = try await appState.synchronizeFleet(modelContext: modelContext)
             syncFailed = false
             syncMessage = result.description
         } catch {

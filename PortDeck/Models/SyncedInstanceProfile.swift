@@ -78,6 +78,12 @@ struct SyncedInstanceProfile: Codable, Equatable, Sendable {
 
     var effectiveDate: Date { deletedAt ?? updatedAt }
     var isDeleted: Bool { deletedAt != nil }
+
+    /// A deletion wins a tie, including legacy timestamps rounded to seconds.
+    func supersedes(_ other: Self) -> Bool {
+        effectiveDate > other.effectiveDate ||
+            (effectiveDate == other.effectiveDate && isDeleted && !other.isDeleted)
+    }
 }
 
 struct FleetSyncSummary: Equatable, Sendable {

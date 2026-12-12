@@ -37,7 +37,14 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
 
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: Any?) {
         if let status = record(.read, query) { return (status, nil) }
-        let matchedItems = items.filter { matches($0, query: query) }
+        let returnsData = query[kSecReturnData as String] as? Bool == true
+        if returnsData, query[kSecMatchLimit as String] as? String == kSecMatchLimitAll as String {
+            return (errSecParam, nil)
+        }
+        var matchedItems = items.filter { matches($0, query: query) }
+        if !returnsData {
+            for index in matchedItems.indices { matchedItems[index][kSecValueData as String] = nil }
+        }
         guard !matchedItems.isEmpty else { return (errSecItemNotFound, nil) }
         if query[kSecReturnAttributes as String] as? Bool != true {
             return (errSecSuccess, matchedItems[0][kSecValueData as String])

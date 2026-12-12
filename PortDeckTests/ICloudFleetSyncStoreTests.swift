@@ -37,7 +37,7 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
                           loaded.first { $0.localID == profiles[1].localID }?.updatedAt)
     }
 
-    func testPersistedNewerSameSecondEditWinsAcrossRepeatedSyncs() throws {
+    func testPersistedNewerSameSecondEditWinsAcrossRepeatedSyncs() async throws {
         let context = try makeContext()
         let local = makeInstance(updatedAt: Date(timeIntervalSince1970: 100.4), label: "Earlier local")
         context.insert(local)
@@ -47,15 +47,17 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         try store.saveProfiles([SyncedInstanceProfile(instance: remote)])
         let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
 
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .init(imported: 0, updated: 1, deleted: 0))
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result, .init(imported: 0, updated: 1, deleted: 0))
         XCTAssertEqual(local.localLabel, "Later remote")
         XCTAssertEqual(local.syncUpdatedAt, remote.syncUpdatedAt)
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .noChanges)
+        let repeated = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(repeated, .noChanges)
         XCTAssertEqual(try store.loadProfiles().first?.localLabel, "Later remote")
         XCTAssertEqual(try store.loadProfiles().first?.updatedAt, remote.syncUpdatedAt)
     }
 
-    func testPersistedNewerSameSecondTombstoneDeletesCredentialAndStaysDeleted() throws {
+    func testPersistedNewerSameSecondTombstoneDeletesCredentialAndStaysDeleted() async throws {
         let context = try makeContext()
         let local = makeInstance(updatedAt: Date(timeIntervalSince1970: 100.4))
         let localID = local.localID
@@ -68,11 +70,13 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         credentials.passwords[localID] = "secret"
         let coordinator = FleetSyncCoordinator(store: store, credentials: credentials)
 
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .init(imported: 0, updated: 0, deleted: 1))
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result, .init(imported: 0, updated: 0, deleted: 1))
         XCTAssertTrue(try context.fetch(FetchDescriptor<PortOSInstance>()).isEmpty)
         XCTAssertNil(credentials.passwords[localID])
         XCTAssertEqual(credentials.removedInstanceIDs, [localID])
-        XCTAssertEqual(try coordinator.synchronize(modelContext: context), .noChanges)
+        let repeated = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(repeated, .noChanges)
         XCTAssertTrue(try context.fetch(FetchDescriptor<PortOSInstance>()).isEmpty)
         XCTAssertEqual(try store.loadProfiles().first?.deletedAt, deletedAt)
         XCTAssertEqual(credentials.removedInstanceIDs, [localID])
@@ -135,6 +139,118 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
             XCTAssertEqual(old.updatedAt.timeIntervalSinceReferenceDate, floor(profile.updatedAt.timeIntervalSinceReferenceDate))
             XCTAssertEqual(old.deletedAt?.timeIntervalSinceReferenceDate, profile.deletedAt.map { floor($0.timeIntervalSinceReferenceDate) })
         }
+    }
+
+    func testGenericPasswordEnumerationReadsValuesOnlyByAccount() throws {
+        let client = InMemoryKeychainItemClient()
+        let store = makeStore(client)
+        let profiles = (0..<2).map { _ in SyncedInstanceProfile(instance: makeInstance(updatedAt: .now)) }
+        try store.saveProfiles(profiles)
+        let baseline = client.calls.count
+
+        XCTAssertEqual(try store.loadProfiles().count, 2)
+        let queries = client.calls.dropFirst(baseline).map(\.query)
+        XCTAssertEqual(queries.count, 3)
+        let listing = try XCTUnwrap(queries.first)
+        XCTAssertEqual(listing[kSecMatchLimit as String] as? String, kSecMatchLimitAll as String)
+        XCTAssertNil(listing[kSecReturnData as String])
+        for lookup in queries.dropFirst() {
+            XCTAssertEqual(lookup[kSecMatchLimit as String] as? String, kSecMatchLimitOne as String)
+            XCTAssertEqual(lookup[kSecReturnData as String] as? Bool, true)
+            XCTAssertNotNil(lookup[kSecAttrAccount as String])
+        }
+    }
+
+    func testUnchangedSyncDoesNotWriteAndEditingOneProfileOnlyUpdatesItsItem() async throws {
+        let context = try makeContext()
+        let client = InMemoryKeychainItemClient()
+        let coordinator = FleetSyncCoordinator(store: makeStore(client), credentials: TrackingCredentials())
+        let first = makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 100.123))
+        let second = makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 101.456))
+        context.insert(first)
+        context.insert(second)
+        _ = try await coordinator.synchronize(modelContext: context)
+        let baseline = client.calls.count
+        first.apply(health: PortOSHealth(status: "ok", hostname: "fresh", name: "Live", authRequired: true))
+        _ = try await coordinator.synchronize(modelContext: context)
+        XCTAssertTrue(client.calls.dropFirst(baseline).allSatisfy { $0.operation == .read })
+
+        second.localLabel = "Changed"
+        second.markSyncMetadataChanged()
+        _ = try await coordinator.synchronize(modelContext: context)
+        let writes = client.calls.dropFirst(baseline).filter { $0.operation != .read }
+        XCTAssertEqual(writes.map(\.operation), [.update])
+        XCTAssertEqual(writes.first?.query[kSecAttrAccount as String] as? String, second.localID.uuidString)
+    }
+
+    func testEqualTimestampDeletionSurvivesStaleSaveAndRemovesLocalRow() async throws {
+        let context = try makeContext()
+        let store = makeStore(InMemoryKeychainItemClient())
+        let date = Date(timeIntervalSinceReferenceDate: 123)
+        let local = makeInstance(updatedAt: date)
+        context.insert(local)
+        try context.save()
+        let stale = SyncedInstanceProfile(instance: local)
+        try store.saveProfiles([SyncedInstanceProfile(instance: local, deletedAt: date)])
+        try store.saveProfiles([stale])
+        let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
+        let result = try await coordinator.synchronize(modelContext: context)
+        XCTAssertEqual(result.deleted, 1)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
+        XCTAssertEqual(try store.loadProfiles().first?.deletedAt, date)
+    }
+
+    func testDeletionOnSlowerDeviceWinsAgainstFutureRemoteEdit() async throws {
+        let store = makeStore(InMemoryKeychainItemClient())
+        let local = makeInstance(updatedAt: .now)
+        let future = local.syncUpdatedAt.addingTimeInterval(86_400)
+        let remote = makeInstance(localID: local.localID, updatedAt: future, label: "Faster device")
+        try store.saveProfiles([SyncedInstanceProfile(instance: remote)])
+
+        try await FleetSyncCoordinator(store: store, credentials: TrackingCredentials()).recordDeletion(local)
+        let deletedAt = try XCTUnwrap(store.loadProfiles().first?.deletedAt)
+        XCTAssertGreaterThanOrEqual(deletedAt, future)
+
+        let otherContext = try makeContext()
+        otherContext.insert(remote)
+        try otherContext.save()
+        let other = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
+        let result = try await other.synchronize(modelContext: otherContext)
+        XCTAssertEqual(result.deleted, 1)
+        let repeated = try await other.synchronize(modelContext: otherContext)
+        XCTAssertEqual(repeated, .noChanges)
+        XCTAssertEqual(try otherContext.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
+        XCTAssertEqual(try store.loadProfiles().first?.deletedAt, deletedAt)
+    }
+
+    func testLegacyTombstoneWinsEqualTimeTieRegardlessOfKeychainOrder() throws {
+        let id = UUID().uuidString
+        let live = legacyJSON(id: id)
+        let tombstone = legacyJSON(id: id, deletedAt: "\"2001-01-01T00:00:10Z\"")
+        let items = [(id, live), ("fleet-index-v1", "[\(tombstone)]")]
+        for order in [items, Array(items.reversed())] {
+            let client = InMemoryKeychainItemClient()
+            for (account, json) in order {
+                client.seed(service: service, account: account, data: Data(json.utf8))
+            }
+            let store = makeStore(client)
+            let profiles = try store.loadProfiles()
+            XCTAssertEqual(profiles.count, 1)
+            XCTAssertEqual(profiles.first?.deletedAt, Date(timeIntervalSinceReferenceDate: 10))
+            try store.saveProfiles(profiles)
+            XCTAssertNil(client.data(account: "fleet-index-v1"))
+            XCTAssertEqual(try store.loadProfiles(), profiles)
+        }
+    }
+
+    func testPartialSaveDoesNotDiscardUnmigratedLegacyItems() throws {
+        let client = InMemoryKeychainItemClient()
+        let json = legacyJSON(id: UUID().uuidString)
+        client.seed(service: service, account: "fleet-index-v1", data: Data("[\(json)]".utf8))
+        let store = makeStore(client)
+        try store.saveProfiles([SyncedInstanceProfile(instance: makeInstance(updatedAt: .now))])
+        XCTAssertEqual(try store.loadProfiles().count, 2)
+        XCTAssertNotNil(client.data(account: "fleet-index-v1"))
     }
 
     private func makeStore(_ keychain: InMemoryKeychainItemClient) -> ICloudFleetSyncStore {

@@ -96,11 +96,14 @@ enum DemoFixtures {
     ]
 }
 
-struct DemoHTTPTransport: HTTPTransport {
+actor DemoHTTPTransport: HTTPTransport {
     // Sample edits belong to this demo session and must disappear on exit.
     private let queues = OperatorDemo()
     private let brain = BrainDemo()
     private let practiceMedia = PracticeMediaDemo()
+    #if DEBUG
+    private var showEmptyManifest = false
+    #endif
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await Task.sleep(for: .milliseconds(80))
@@ -138,7 +141,16 @@ struct DemoHTTPTransport: HTTPTransport {
         if method == "GET", path == "/api/remote-desktop/status" {
             return (200, #"{"supported":true,"configured":true,"available":false,"requiresPortOSAuth":true,"platform":"darwin","port":5900,"setupCommand":"npm run setup:remote-desktop"}"#)
         }
-        if method == "GET", path == "/api/palette/manifest" { return (200, Self.manifestBody) }
+        if method == "GET", path == "/api/palette/manifest" {
+            #if DEBUG
+            // Alternating responses let UI tests distinguish a local search reset from a reload.
+            if ProcessInfo.processInfo.arguments.contains("-demo-actions-reload") {
+                showEmptyManifest.toggle()
+                if showEmptyManifest { return (200, #"{"actions":[]}"#) }
+            }
+            #endif
+            return (200, Self.manifestBody)
+        }
         if method == "PUT", path == "/api/instances/self" {
             return (200, #"{"instanceId":"portos-atlas","name":"Atlas Studio","defaultPeerFullSync":false}"#)
         }

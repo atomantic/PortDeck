@@ -1,13 +1,12 @@
 import Foundation
 
 /// Captures the secure-state policy before removal, independently of model persistence.
-enum FleetInstanceRemoval {
+enum FleetInstanceRemoval: Sendable {
     case directCredential(UUID, any CredentialStore)
     case devicePairing(UUID, TailcatTunnelPool, previous: TailcatConnection?)
 
-    init(instance: PortOSInstance, credentials: any CredentialStore, tailcat: TailcatTunnelPool) throws {
-        let id = instance.localID
-        if instance.usesTailcat {
+    init(id: UUID, usesTailcat: Bool, credentials: any CredentialStore, tailcat: TailcatTunnelPool) throws {
+        if usesTailcat {
             self = .devicePairing(id, tailcat, previous: try tailcat.store.connection(for: id))
         } else {
             self = .directCredential(id, credentials)
@@ -35,7 +34,7 @@ enum FleetInstanceRemoval {
         }
     }
 
-    enum Compensation {
+    enum Compensation: Sendable {
         case none
         case restorePairing(UUID, any TailcatConnectionStoring, TailcatConnection)
 

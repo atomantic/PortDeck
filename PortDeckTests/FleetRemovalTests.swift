@@ -4,23 +4,23 @@ import XCTest
 
 @MainActor
 final class FleetRemovalTests: XCTestCase {
-    func testSyncedRemovalPublishesBeforeCredentialAndSaveAndCannotReturn() throws {
+    func testSyncedRemovalPublishesBeforeCredentialAndSaveAndCannotReturn() async throws {
         let fixture = try Fixture()
-        try fixture.remove()
+        try await fixture.remove()
 
         XCTAssertEqual(fixture.events.values, ["cloud", "credential", "save"])
         XCTAssertTrue(try fixture.rows().isEmpty)
         XCTAssertTrue(try XCTUnwrap(fixture.cloud.profiles.first).isDeleted)
         XCTAssertNil(fixture.credentials.value)
         XCTAssertNil(fixture.state.selectedInstanceID)
-        _ = try fixture.state.synchronizeFleet(modelContext: fixture.context)
+        _ = try await fixture.state.synchronizeFleet(modelContext: fixture.context)
         XCTAssertTrue(try fixture.rows().isEmpty)
     }
 
-    func testTombstoneFailurePreservesRowSelectionAndCredentialThenRetryFinishes() throws {
+    func testTombstoneFailurePreservesRowSelectionAndCredentialThenRetryFinishes() async throws {
         let fixture = try Fixture()
         fixture.cloud.failure = .cloud
-        XCTAssertThrowsError(try fixture.remove()) { XCTAssertEqual($0 as? Failure, .cloud) }
+        await assertAsyncThrows(try await fixture.remove()) { XCTAssertEqual($0 as? Failure, .cloud) }
         XCTAssertEqual(fixture.events.values, ["cloud"])
         XCTAssertEqual(try fixture.rows().map(\.localID), [fixture.instance.localID])
         XCTAssertEqual(fixture.state.selectedInstanceID, fixture.instance.localID)
@@ -28,41 +28,43 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(fixture.cloud.profiles.first).isDeleted)
 
         fixture.cloud.failure = nil
-        try fixture.remove()
-        _ = try fixture.state.synchronizeFleet(modelContext: fixture.context)
+        try await fixture.remove()
+        _ = try await fixture.state.synchronizeFleet(modelContext: fixture.context)
         XCTAssertTrue(try fixture.rows().isEmpty)
     }
 
-    func testCloudReadFailurePreventsAllLaterSideEffects() throws {
+    func testCloudReadFailurePreventsAllLaterSideEffects() async throws {
         let fixture = try Fixture()
         fixture.cloud.loadFailure = true
-        XCTAssertThrowsError(try fixture.remove())
+        await assertAsyncThrows(try await fixture.remove())
         XCTAssertTrue(fixture.events.values.isEmpty)
         XCTAssertEqual(try fixture.rows().count, 1)
         XCTAssertEqual(fixture.state.selectedInstanceID, fixture.instance.localID)
         XCTAssertEqual(fixture.credentials.value, "fixture-password")
     }
 
-    func testCredentialFailureRetainsRowAndSelectionAndPublishedTombstoneCanBeRetried() throws {
+    func testCredentialFailureRetainsRowAndSelectionAndPublishedTombstoneCanBeRetried() async throws {
         let fixture = try Fixture()
         fixture.credentials.failure = .credential
-        XCTAssertThrowsError(try fixture.remove()) { XCTAssertEqual($0 as? Failure, .credential) }
+        await assertAsyncThrows(try await fixture.remove()) { XCTAssertEqual($0 as? Failure, .credential) }
         XCTAssertEqual(fixture.events.values, ["cloud", "credential"])
         XCTAssertEqual(try fixture.rows().count, 1)
         XCTAssertEqual(fixture.state.selectedInstanceID, fixture.instance.localID)
         XCTAssertTrue(try XCTUnwrap(fixture.cloud.profiles.first).isDeleted)
 
         fixture.credentials.failure = nil
-        try fixture.remove()
+        try await fixture.remove()
         XCTAssertTrue(try fixture.rows().isEmpty)
         XCTAssertNil(fixture.state.selectedInstanceID)
     }
 
-    func testDeletionSaveFailureRollsBackRowAndKeepsSelectionUntilRetry() throws {
+    func testDeletionSaveFailureRollsBackRowAndKeepsSelectionUntilRetry() async throws {
         let fixture = try Fixture()
+        let destination = PostPracticeReminderDestination(profileID: fixture.instance.localID, profileName: "Fixture")
+        try await fixture.state.postPracticeReminder.set(destination: destination, time: .now)
         fixture.events.failSave = true
         fixture.instance.localLabel = "Pending edit"
-        XCTAssertThrowsError(try fixture.remove()) { XCTAssertEqual($0 as? Failure, .save) }
+        await assertAsyncThrows(try await fixture.remove()) { XCTAssertEqual($0 as? Failure, .save) }
         XCTAssertEqual(fixture.events.values, ["cloud", "credential", "save"])
         XCTAssertEqual(try fixture.rows().map(\.localID), [fixture.instance.localID])
         XCTAssertEqual(fixture.instance.localLabel, "Pending edit")
@@ -70,16 +72,20 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertFalse(fixture.instance.isDeleted)
         XCTAssertNil(fixture.credentials.value)
 
+        XCTAssertEqual(fixture.state.postPracticeReminder.configuration?.destination, destination)
+        XCTAssertEqual(fixture.reminder.removals, 0)
         fixture.events.failSave = false
-        try fixture.remove()
+        try await fixture.remove()
+        XCTAssertEqual(fixture.reminder.removals, 1)
+        XCTAssertNil(fixture.state.postPracticeReminder.configuration)
         XCTAssertTrue(try fixture.rows().isEmpty)
         XCTAssertNil(fixture.state.selectedInstanceID)
     }
 
-    func testLocalOnlyRemovalDoesNotReadOrWriteCloud() throws {
+    func testLocalOnlyRemovalDoesNotReadOrWriteCloud() async throws {
         let fixture = try Fixture(sync: false)
         fixture.cloud.loadFailure = true
-        try fixture.remove()
+        try await fixture.remove()
         XCTAssertEqual(fixture.events.values, ["credential", "save"])
         XCTAssertFalse(try XCTUnwrap(fixture.cloud.profiles.first).isDeleted)
         XCTAssertTrue(try fixture.rows().isEmpty)
@@ -91,7 +97,7 @@ final class FleetRemovalTests: XCTestCase {
         await fixture.state.api.sessions.seed("fixture-session", for: key)
         XCTAssertNotNil(fixture.sessionKeychain.data(account: key))
 
-        try fixture.remove()
+        try await fixture.remove()
 
         XCTAssertNil(fixture.sessionKeychain.data(account: key), "The token must leave with the profile")
         // Revocation is best-effort and runs after persistence.
@@ -107,20 +113,20 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertNil(remaining)
     }
 
-    func testRemovalSelectsRemainingRowAndPreservesOtherSelection() throws {
+    func testRemovalSelectsRemainingRowAndPreservesOtherSelection() async throws {
         let fixture = try Fixture()
         let other = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: fixture.instance))
         other.localID = UUID()
         fixture.context.insert(other)
         try fixture.context.save()
-        try fixture.remove()
+        try await fixture.remove()
         XCTAssertEqual(fixture.state.selectedInstanceID, other.localID)
 
         let unselected = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: other))
         unselected.localID = UUID()
         fixture.context.insert(unselected)
         try fixture.context.save()
-        try fixture.state.removeFleetInstance(unselected, modelContext: fixture.context)
+        try await fixture.state.removeFleetInstance(unselected, modelContext: fixture.context)
         XCTAssertEqual(fixture.state.selectedInstanceID, other.localID)
     }
 }
@@ -140,6 +146,7 @@ private final class Fixture {
     let credentials: RemovalCredentialStore
     let sessionKeychain = InMemoryKeychainItemClient()
     let transport = ScriptedTransport { _ in .init(body: #"{"ok":true}"#) }
+    let reminder = RemovalReminderSpy()
     let state: AppState
     let suiteName = "FleetRemovalTests.\(UUID().uuidString)"
     let defaults: UserDefaults
@@ -162,6 +169,7 @@ private final class Fixture {
         state = AppState(
             api: PortOSAPIClient(transport: transport, sessions: OperatorSessionFixture.store(sessionKeychain)),
             credentials: credentials, fleetSyncStore: cloud, defaults: defaults,
+            postPracticeReminders: reminder,
             saveFleetRemoval: { context in
                 events.values.append("save")
                 if events.failSave { throw Failure.save }
@@ -172,7 +180,14 @@ private final class Fixture {
 
     deinit { defaults.removePersistentDomain(forName: suiteName) }
     func rows() throws -> [PortOSInstance] { try context.fetch(FetchDescriptor<PortOSInstance>()) }
-    func remove() throws { try state.removeFleetInstance(instance, modelContext: context) }
+    func remove() async throws { try await state.removeFleetInstance(instance, modelContext: context) }
+}
+
+@MainActor
+private final class RemovalReminderSpy: PostPracticeReminderScheduling {
+    var removals = 0
+    func schedule(destination: PostPracticeReminderDestination, minutes: Int) async throws {}
+    func remove() { removals += 1 }
 }
 
 private final class RemovalCloudStore: FleetSyncStore, @unchecked Sendable {

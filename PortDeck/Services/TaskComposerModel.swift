@@ -104,10 +104,14 @@ final class TaskComposerModel {
         let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = instance.route
         let profileName = instance.displayName
-        guard !Task.isCancelled, !trimmed.isEmpty, currentRoute == route,
+        guard !Task.isCancelled, !trimmed.isEmpty, currentRoute?.id == route.id,
               !isSubmitting, isCurrentRoute(route) else { return }
         submissionRoute = route
         submissionProfileName = profileName
+        guard currentRoute == route else {
+            submissionError = "The instance address changed. Reload the available runners before sending this task."
+            return
+        }
         guard selectedTargetID == nil || (loadedRoute == route && selectedTargetIsValidated) else {
             submissionError = "Reload the available runners before sending this pinned task."
             return

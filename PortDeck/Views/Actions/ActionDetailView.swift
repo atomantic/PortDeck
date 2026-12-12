@@ -10,6 +10,7 @@ struct ActionDetailView: View {
     @Environment(AppState.self) private var appState
     let action: PaletteAction
     let instance: PortOSInstance
+    private let route: PortOSInstance.Route
 
     /// Derived once: the scroll handler consults these on every frame.
     private let pageSizeParameter: String?
@@ -34,6 +35,7 @@ struct ActionDetailView: View {
     init(action: PaletteAction, instance: PortOSInstance) {
         self.action = action
         self.instance = instance
+        route = instance.route
         // Paging re-invokes the action with a wider window, so it is offered only for
         // read-shaped actions — repeating a writer would repeat its side effect.
         pageSizeParameter = action.isReadShaped ? action.pageSizeParameterName : nil
@@ -59,7 +61,7 @@ struct ActionDetailView: View {
                     if let errorMessage {
                         VStack(spacing: 10) {
                             InlineMessage(text: errorMessage, kind: .error)
-                            Button("Try again") { startRun() }
+                            Button("Try again") { requestRun() }
                                 .buttonStyle(.bordered)
                                 .disabled(isRunning)
                         }
@@ -78,7 +80,7 @@ struct ActionDetailView: View {
                         Color.clear.onChange(of: content.frame(in: .named(Self.scrollSpace)).minY) { _, offset in
                             if offset < -24, !hasScrolled { hasScrolled = true }
                             let remaining = content.size.height - viewport.size.height + offset
-                            if hasScrolled, remaining < Self.paddingBeforeEnd { loadMore() }
+                            if hasScrolled, errorMessage == nil, remaining < Self.paddingBeforeEnd { loadMore() }
                         }
                     }
                 }
@@ -144,6 +146,7 @@ struct ActionDetailView: View {
         } else {
             PortPanel {
                 ActionParameterForm(action: action, state: $arguments)
+                    .disabled(isRunning)
             }
         }
     }
@@ -153,6 +156,7 @@ struct ActionDetailView: View {
             DisclosureGroup(isExpanded: $showingOptions) {
                 VStack(alignment: .leading, spacing: 16) {
                     ActionParameterForm(action: action, state: $arguments) { reachedEnd = false }
+                        .disabled(isRunning)
                     Button("Fetch") { startRun() }
                         .buttonStyle(.borderedProminent)
                         .tint(.portAccent)
@@ -192,10 +196,7 @@ struct ActionDetailView: View {
     }
 
     private var runButton: some View {
-        Button {
-            if action.destructive == true { showingDestructiveConfirmation = true }
-            else { startRun() }
-        } label: {
+        Button { requestRun() } label: {
             HStack {
                 if isRunning { ProgressView().tint(.white) }
                 Label("Run on \(instance.displayName)", systemImage: "play.fill")
@@ -213,32 +214,41 @@ struct ActionDetailView: View {
 
     // MARK: - Behavior
 
+    private func requestRun() {
+        if action.destructive == true { showingDestructiveConfirmation = true }
+        else { startRun() }
+    }
+
     /// Widens the result window and refetches. PortOS clamps its own maximum, so a page
     /// that comes back no longer than the last one latches the end of the list.
     private func loadMore() {
-        // `!isRunning` gates the *mutation*, not just the fetch: scroll fires this every frame,
-        // and `startRun`'s own guard would let each one widen the window again while the
-        // request it already started is still in flight.
         guard canPage, !isRunning, let key = pageSizeParameter, let rowCount = display?.rows.count else { return }
-        let requested = max(arguments.integer(for: key) ?? Self.pageStep, rowCount)
-        arguments.setValue(String(requested + Self.pageStep), for: key)
-        startRun(paging: true)
+        guard let page = arguments.nextPage(key: key, rowCount: rowCount, step: Self.pageStep) else {
+            reachedEnd = true
+            return
+        }
+        startRun(page: page)
     }
 
     /// Claims the in-flight slot synchronously, then dispatches. Scroll events arrive faster
     /// than a task starts, so a guard inside the task would let a second request through.
-    private func startRun(paging: Bool = false) {
+    private func startRun(page: ActionArgumentState? = nil) {
         guard !isRunning else { return }
         isRunning = true
-        isPaging = paging
-        Task { await run(paging: paging) }
+        isPaging = page != nil
+        let input = page ?? arguments
+        Task { await run(input: input, paging: page != nil) }
     }
 
     @MainActor
-    private func run(paging: Bool) async {
+    private func run(input: ActionArgumentState, paging: Bool) async {
         defer {
             isRunning = false
             isPaging = false
+        }
+        guard instance.modelContext != nil, !instance.isDeleted, instance.route == route else {
+            errorMessage = "This connection changed. Reopen Quick Actions to load the current server."
+            return
         }
         guard let baseURL = instance.baseURL else {
             errorMessage = "This instance does not have a usable endpoint."
@@ -247,9 +257,8 @@ struct ActionDetailView: View {
         errorMessage = nil
         if !paging { reachedEnd = false }
         let previousRowCount = display?.rows.count ?? 0
-        let previousPageSize = pageSizeParameter.flatMap { arguments.values[$0] }
         do {
-            let payload = try ActionArgumentBuilder.build(action: action, state: arguments)
+            let payload = try ActionArgumentBuilder.build(action: action, state: input)
             let password = try appState.credentials.password(for: instance.localID)
             let response = try await appState.api.invokeAction(
                 id: action.id,
@@ -259,12 +268,17 @@ struct ActionDetailView: View {
             )
             try Task.checkCancellation()
             let result = ActionResultDisplay(result: response.result, envelopeOK: response.ok)
+            if paging && result.isFailure {
+                errorMessage = result.summary ?? "Could not load more results."
+                return
+            }
+            if paging { arguments = input }
             display = result
             lastFetchedAt = .now
             // End of list: the window stopped growing, or PortOS returned fewer rows than
             // the window asked for — asking for more would just repeat the same page.
             if paging, result.rows.count <= previousRowCount { reachedEnd = true }
-            if let requested = pageSizeParameter.flatMap({ arguments.integer(for: $0) }),
+            if let requested = pageSizeParameter.flatMap({ input.integer(for: $0) }),
                result.rows.count < requested {
                 reachedEnd = true
             }
@@ -272,9 +286,6 @@ struct ActionDetailView: View {
             return
         } catch {
             errorMessage = error.portOSDescription(instanceName: instance.displayName)
-            // A page that never arrived must not widen the window: otherwise each retry
-            // at the bottom of a failing list asks for a larger one than the last.
-            if paging, let key = pageSizeParameter { arguments.values[key] = previousPageSize }
         }
     }
 }
