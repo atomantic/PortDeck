@@ -8,6 +8,7 @@ final class CaptureComposerModel {
         let profileID: UUID?
         let destination: CaptureDestination
         let date: Date
+        var endpoint: String? = nil
     }
 
     struct AcceptedCapture {
@@ -54,30 +55,69 @@ final class CaptureComposerModel {
         api: PortOSAPIClient,
         credentials: any CredentialStore
     ) async {
-        guard let baseURL = instance.baseURL, !isSubmitting else { return }
+        _ = await submit(to: instance, destination: destination, date: date, displayedDay: nil,
+                         api: api, credentials: credentials)
+    }
+
+    func append(
+        to instance: PortOSInstance,
+        captureDate: Date,
+        displayedDay: String,
+        api: PortOSAPIClient,
+        credentials: any CredentialStore
+    ) async -> DailyLogResponse? {
+        await submit(to: instance, destination: .dailyLog, date: captureDate, displayedDay: displayedDay,
+                     api: api, credentials: credentials)
+    }
+
+    private func submit(
+        to instance: PortOSInstance,
+        destination: CaptureDestination,
+        date: Date,
+        displayedDay: String?,
+        api: PortOSAPIClient,
+        credentials: any CredentialStore
+    ) async -> DailyLogResponse? {
+        guard let baseURL = instance.baseURL, !isSubmitting else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        selection = Selection(profileID: instance.localID, destination: destination, date: date)
-        guard let submission = ownership.begin() else { return }
+        guard !trimmed.isEmpty else { return nil }
+        selection = Selection(profileID: instance.localID, destination: destination, date: date, endpoint: instance.baseURLString)
+        guard let submission = ownership.begin() else { return nil }
+        let route = instance.route
         let profileID = instance.localID
         let profileName = instance.displayName
-        let submittedDate = Self.dateString(date)
+        let submittedDate = displayedDay ?? Self.dateString(date)
         let submittedDictation = usedDictation
         message = nil
         acceptedCapture = nil
         defer { ownership.finish(submission) }
         do {
             let password = try credentials.password(for: profileID)
-            guard let summary = try await deliverCapture(
-                destination: destination,
-                dictated: submittedDictation,
-                text: trimmed,
-                date: submittedDate,
-                baseURL: baseURL,
-                password: password,
-                submission: submission,
-                api: api
-            ), ownership.ownsRequest(submission) else { return }
+            let refreshedDay: DailyLogResponse?
+            let summary: String
+            if let displayedDay, destination == .dailyLog {
+                let response = try await api.appendDailyLog(
+                    text: trimmed, date: displayedDay, source: submittedDictation ? "voice" : "text",
+                    baseURL: baseURL, password: password
+                )
+                guard response.date == displayedDay else { throw PortOSAPIError.invalidResponse }
+                refreshedDay = response
+                summary = "Added to the daily log for \(displayedDay)."
+            } else {
+                guard let result = try await deliverCapture(
+                    destination: destination,
+                    dictated: submittedDictation,
+                    text: trimmed,
+                    date: submittedDate,
+                    baseURL: baseURL,
+                    password: password,
+                    submission: submission,
+                    api: api
+                ) else { return nil }
+                refreshedDay = nil
+                summary = result
+            }
+            guard ownership.ownsRequest(submission) else { return nil }
             acceptedCapture = AcceptedCapture(
                 profileID: profileID,
                 profileName: profileName,
@@ -86,14 +126,16 @@ final class CaptureComposerModel {
                 summary: summary
             )
             message = (summary, .success)
-            if ownership.ownsDraft(submission) {
+            if ownership.ownsDraft(submission), instance.route == route {
                 text = ""
                 transcript = ""
                 usedDictation = false
             }
+            return refreshedDay
         } catch {
-            guard ownership.ownsRequest(submission) else { return }
+            guard ownership.ownsRequest(submission) else { return nil }
             message = (error.portOSDescription(instanceName: profileName), .error)
+            return nil
         }
     }
 
@@ -151,7 +193,7 @@ final class CaptureComposerModel {
         return true
     }
 
-    private static func dateString(_ date: Date) -> String {
+    static func dateString(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
