@@ -24,6 +24,7 @@ final class AppState {
     var selectedTab: AppTab = .fleet
     var captureDestination: CaptureDestination = .brain
     var dailyLogCaptureDate = Date()
+    var postPracticeReminderDestination: PostPracticeReminderDestination?
     private(set) var dailyLogReminderEnabled: Bool
     private(set) var dailyLogReminderMinutes: Int
     private(set) var dailyLogReminderAuthorization: DailyLogReminderAuthorization = .unknown
@@ -38,6 +39,8 @@ final class AppState {
     }
 
     let api: PortOSAPIClient
+    let postPracticeRuns: PostPracticeRunStore
+    let postPracticeReminder: PostPracticeReminderSettings
     let credentials: any CredentialStore
     let isOfflineDemo: Bool
     let tailcat: TailcatTunnelPool
@@ -61,6 +64,7 @@ final class AppState {
         dailyLogReminders: (any DailyLogReminderScheduling)? = nil,
         defaults: UserDefaults = .standard,
         isOfflineDemo: Bool = false,
+        postPracticeReminders: (any PostPracticeReminderScheduling)? = nil,
         tailcat: TailcatTunnelPool = .shared,
         saveFleetRemoval: @escaping (ModelContext) throws -> Void = { try $0.save() }
     ) {
@@ -73,6 +77,11 @@ final class AppState {
         self.credentials = credentials ?? TailcatAwareCredentialStore(tailcat: tailcat.store)
         self.defaults = defaults
         self.isOfflineDemo = isOfflineDemo
+        let practiceDefaults = isOfflineDemo ? nil : defaults
+        self.postPracticeRuns = PostPracticeRunStore(defaults: practiceDefaults)
+        self.postPracticeReminder = PostPracticeReminderSettings(
+            defaults: practiceDefaults, scheduler: postPracticeReminders
+        )
         self.dailyLogReminders = dailyLogReminders ?? DailyLogReminderScheduler()
         iCloudSyncEnabled = defaults.bool(forKey: Self.iCloudSyncKey)
         dailyLogReminderEnabled = defaults.bool(forKey: Self.dailyLogReminderEnabledKey)
@@ -159,6 +168,12 @@ final class AppState {
 
     func refreshDailyLogReminderAuthorization() async {
         dailyLogReminderAuthorization = await dailyLogReminders.authorizationStatus()
+    }
+
+    func openPostPractice(_ destination: PostPracticeReminderDestination) {
+        guard !isOfflineDemo else { return }
+        selectedTab = .fleet
+        postPracticeReminderDestination = destination
     }
 
     func openDailyLogCapture() {
