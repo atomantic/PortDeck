@@ -151,7 +151,8 @@ final class PortDeckUITests: XCTestCase {
         if !search.exists { app.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
-        search.typeText("zzznomatches")
+        // Submit to dismiss the system prediction bar before auditing the app's controls.
+        search.typeText("zzznomatches\n")
         XCTAssertTrue(clear.waitForExistence(timeout: 5))
         XCTAssertEqual(clear.label, "Clear search")
         XCTAssertFalse(reload.exists)
