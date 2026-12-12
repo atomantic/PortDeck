@@ -60,6 +60,8 @@ final class FleetRemovalTests: XCTestCase {
 
     func testDeletionSaveFailureRollsBackRowAndKeepsSelectionUntilRetry() async throws {
         let fixture = try Fixture()
+        let destination = PostPracticeReminderDestination(profileID: fixture.instance.localID, profileName: "Fixture")
+        try await fixture.state.postPracticeReminder.set(destination: destination, time: .now)
         fixture.events.failSave = true
         fixture.instance.localLabel = "Pending edit"
         await assertAsyncThrows(try await fixture.remove()) { XCTAssertEqual($0 as? Failure, .save) }
@@ -70,8 +72,12 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertFalse(fixture.instance.isDeleted)
         XCTAssertNil(fixture.credentials.value)
 
+        XCTAssertEqual(fixture.state.postPracticeReminder.configuration?.destination, destination)
+        XCTAssertEqual(fixture.reminder.removals, 0)
         fixture.events.failSave = false
         try await fixture.remove()
+        XCTAssertEqual(fixture.reminder.removals, 1)
+        XCTAssertNil(fixture.state.postPracticeReminder.configuration)
         XCTAssertTrue(try fixture.rows().isEmpty)
         XCTAssertNil(fixture.state.selectedInstanceID)
     }
@@ -140,6 +146,7 @@ private final class Fixture {
     let credentials: RemovalCredentialStore
     let sessionKeychain = InMemoryKeychainItemClient()
     let transport = ScriptedTransport { _ in .init(body: #"{"ok":true}"#) }
+    let reminder = RemovalReminderSpy()
     let state: AppState
     let suiteName = "FleetRemovalTests.\(UUID().uuidString)"
     let defaults: UserDefaults
@@ -162,6 +169,7 @@ private final class Fixture {
         state = AppState(
             api: PortOSAPIClient(transport: transport, sessions: OperatorSessionFixture.store(sessionKeychain)),
             credentials: credentials, fleetSyncStore: cloud, defaults: defaults,
+            postPracticeReminders: reminder,
             saveFleetRemoval: { context in
                 events.values.append("save")
                 if events.failSave { throw Failure.save }
@@ -173,6 +181,13 @@ private final class Fixture {
     deinit { defaults.removePersistentDomain(forName: suiteName) }
     func rows() throws -> [PortOSInstance] { try context.fetch(FetchDescriptor<PortOSInstance>()) }
     func remove() async throws { try await state.removeFleetInstance(instance, modelContext: context) }
+}
+
+@MainActor
+private final class RemovalReminderSpy: PostPracticeReminderScheduling {
+    var removals = 0
+    func schedule(destination: PostPracticeReminderDestination, minutes: Int) async throws {}
+    func remove() { removals += 1 }
 }
 
 private final class RemovalCloudStore: FleetSyncStore, @unchecked Sendable {

@@ -312,6 +312,7 @@ final class AppState {
                 modelContext.rollback()
                 throw error
             }
+            postPracticeReminder.reconcile(with: remaining)
             if !remaining.contains(where: { $0.localID == selectedInstanceID }) {
                 selectedInstanceID = remaining.first?.localID
             }
@@ -327,6 +328,7 @@ final class AppState {
 
     private func reconcileSelectedInstance(modelContext: ModelContext) throws {
         let instances = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
+        postPracticeReminder.reconcile(with: instances)
         guard let selectedInstanceID else {
             self.selectedInstanceID = instances.first?.localID
             return

@@ -82,6 +82,7 @@ final class PostPracticeReminderSettings {
 
     private(set) var configuration: Configuration?
     private(set) var isUpdating = false
+    private var schedulingProfile: UUID?
     private let defaults: UserDefaults?
     private let scheduler: (any PostPracticeReminderScheduling)?
     private static let key = "postPracticeReminder"
@@ -97,10 +98,19 @@ final class PostPracticeReminderSettings {
     func set(destination: PostPracticeReminderDestination, time: Date) async throws {
         guard let scheduler, !isUpdating else { return }
         isUpdating = true
-        defer { isUpdating = false }
+        schedulingProfile = destination.profileID
+        defer {
+            schedulingProfile = nil
+            isUpdating = false
+        }
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
         let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
         try await scheduler.schedule(destination: destination, minutes: minutes)
+        // A sync may remove the destination while the system asks for permission.
+        guard schedulingProfile != nil else {
+            clear()
+            return
+        }
         let new = Configuration(destination: destination, minutes: minutes)
         defaults?.set(try JSONEncoder().encode(new), forKey: Self.key)
         configuration = new
@@ -108,6 +118,19 @@ final class PostPracticeReminderSettings {
 
     func remove(for profileID: UUID) {
         guard !isUpdating, configuration?.destination.profileID == profileID else { return }
+        clear()
+    }
+
+    func reconcile(with profiles: [PortOSInstance]) {
+        if let schedulingProfile, !profiles.contains(where: { $0.localID == schedulingProfile }) {
+            self.schedulingProfile = nil
+        }
+        if let id = configuration?.destination.profileID, !profiles.contains(where: { $0.localID == id }) {
+            clear()
+        }
+    }
+
+    private func clear() {
         scheduler?.remove()
         configuration = nil
         defaults?.removeObject(forKey: Self.key)
