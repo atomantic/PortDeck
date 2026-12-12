@@ -385,6 +385,24 @@ final class PortOSAPIClientTests: XCTestCase {
         XCTAssertNil(none, "Without a session there is nothing to revoke")
     }
 
+    func testRevokingRemovedSessionDoesNotTouchReplacement() async throws {
+        let transport = ScriptedTransport { _ in .init() }
+        let client = PortOSAPIClient(transport: transport)
+        let key = baseURL.absoluteString
+        await client.sessions.seed("old", for: key)
+        let removed = try client.sessions.removePersistedToken(for: key)
+        await client.sessions.seed("new", for: key)
+
+        await client.revokeSession(baseURL: baseURL, token: removed)?.value
+        XCTAssertNil(client.revokeSession(baseURL: baseURL, token: nil))
+
+        let stored = await client.sessions.token(for: key)
+        XCTAssertEqual(stored, "new")
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+    }
+
     /// Answers login with session `token`; other requests get `reply(request, authorization)`.
     private func sessionTransport(
         token: String = "t",

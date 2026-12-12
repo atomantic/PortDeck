@@ -12,6 +12,7 @@ struct EditInstanceView: View {
     @State private var remoteName: String
     @State private var endpoint: String
     @State private var password = ""
+    @State private var needsPassword = false
     @State private var isSaving = false
     @State private var errorMessage: String?
 
@@ -41,12 +42,12 @@ struct EditInstanceView: View {
                 } footer: {
                     Text(instance.usesTailcat
                          ? "The server identity is pinned by your private pairing. To pair a different identity, remove this profile and add the new connection."
-                         : "The local label only changes this phone. The endpoint must be a reachable HTTP or HTTPS URL.")
+                         : "The local label follows your fleet sync setting. The endpoint must be a reachable HTTP or HTTPS URL.")
                 }
 
                 Section {
                     TextField("Server display name", text: $remoteName)
-                    if instance.authRequired {
+                    if instance.authRequired || needsPassword {
                         SecureField("PortOS password", text: $password)
                             .textContentType(.password)
                     }
@@ -60,17 +61,20 @@ struct EditInstanceView: View {
                     Section { InlineMessage(text: errorMessage, kind: .error) }
                 }
             }
+            .disabled(isSaving)
+            .onChange(of: endpoint) { password = "" }
             .navigationTitle("Edit Instance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSaving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
                         .disabled(isSaving || endpoint.isEmpty || remoteName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .task {
-                password = (try? appState.credentials.password(for: instance.localID)) ?? ""
+                do { password = try appState.credentials.password(for: instance.localID) ?? "" }
+                catch { errorMessage = error.localizedDescription }
             }
             .interactiveDismissDisabled(isSaving)
         }
@@ -78,47 +82,60 @@ struct EditInstanceView: View {
 
     @MainActor
     private func save() async {
+        guard !isSaving else { return }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
         do {
             let baseURL = try PortOSEndpoint.normalize(endpoint)
-            if instance.authRequired && password.isEmpty { throw PortOSAPIError.authenticationRequired }
+            guard instance.usesTailcat || !TailcatEndpoint.isTailcat(baseURL) else {
+                throw TailcatError.invalidEndpoint
+            }
             let health = try await appState.api.discover(baseURL: baseURL)
-            if instance.usesTailcat && !health.authRequired { throw TailcatError.passwordRequired }
-            if health.authRequired && password.isEmpty { throw PortOSAPIError.authenticationRequired }
+            let requiresPassword = health.authRequiredWasReported
+                ? health.authRequired : (instance.authRequired || needsPassword)
+            if instance.usesTailcat && !requiresPassword { throw TailcatError.passwordRequired }
+            if requiresPassword && password.isEmpty {
+                needsPassword = true
+                throw PortOSAPIError.authenticationRequired
+            }
+            if !requiresPassword && !health.authRequiredWasReported {
+                _ = try await appState.api.topology(baseURL: baseURL, password: nil)
+            }
             // A session belongs to one endpoint and password. Saving ends the old one
             // (best-effort logout); the login below validates the password and opens
             // the replacement that the rename and later requests use.
             if let previousURL = instance.baseURL {
                 await appState.api.endSession(baseURL: previousURL)
             }
-            if health.authRequired {
+            if requiresPassword {
                 try await appState.api.login(baseURL: baseURL, password: password)
             }
             let trimmedRemoteName = remoteName.trimmingCharacters(in: .whitespacesAndNewlines)
+            var confirmedName: String?
             if trimmedRemoteName != instance.remoteName {
                 let identity = try await appState.api.renameSelf(
                     name: trimmedRemoteName,
                     baseURL: baseURL,
-                    password: health.authRequired ? password : nil
+                    password: requiresPassword ? password : nil
                 )
-                instance.remoteName = identity.name ?? trimmedRemoteName
+                confirmedName = identity.name ?? trimmedRemoteName
             }
-            if health.authRequired {
-                try appState.credentials.setPassword(password, for: instance.localID)
-            } else {
-                try appState.credentials.removePassword(for: instance.localID)
+            try await appState.saveFleetProfile(
+                instance, password: requiresPassword ? password : nil, modelContext: modelContext
+            ) {
+                instance.baseURLString = baseURL.absoluteString
+                instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                instance.apply(health: health)
+                instance.authRequired = requiresPassword
+                if let confirmedName { instance.remoteName = confirmedName }
+                instance.markSyncMetadataChanged()
             }
-            instance.baseURLString = baseURL.absoluteString
-            instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-            instance.apply(health: health)
-            instance.markSyncMetadataChanged()
-            try modelContext.save()
-            _ = try? appState.synchronizeFleet(modelContext: modelContext)
             onSaved()
             dismiss()
+            await appState.syncFleetIfEnabled(modelContext: modelContext)
         } catch {
+            if case PortOSAPIError.authenticationRequired = error { needsPassword = true }
             errorMessage = error.portOSDescription(instanceName: instance.displayName)
         }
     }

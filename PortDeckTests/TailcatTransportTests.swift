@@ -197,7 +197,7 @@ final class TailcatTransportTests: XCTestCase {
     }
 
     @MainActor
-    func testFailedProfileRemovalRestoresPairingAndPasswordBeforeRetry() throws {
+    func testFailedProfileRemovalRestoresPairingAndPasswordBeforeRetry() async throws {
         let container = try ModelContainer(for: PortOSInstance.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let context = container.mainContext
         context.autosaveEnabled = false
@@ -217,13 +217,13 @@ final class TailcatTransportTests: XCTestCase {
             try context.save()
         })
         state.select(instance)
-        XCTAssertThrowsError(try state.removeFleetInstance(instance, modelContext: context))
+        await assertAsyncThrows(try await state.removeFleetInstance(instance, modelContext: context))
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 1)
         XCTAssertEqual(try store.connection(for: id), testConnection)
         XCTAssertEqual(try state.credentials.password(for: id), testConnection.password)
         XCTAssertEqual(state.selectedInstanceID, id)
         failSave = false
-        try state.removeFleetInstance(instance, modelContext: context)
+        try await state.removeFleetInstance(instance, modelContext: context)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 0)
         XCTAssertNil(try store.connection(for: id))
         XCTAssertNil(state.selectedInstanceID)
@@ -236,7 +236,7 @@ final class TailcatTransportTests: XCTestCase {
         fixture.keychain.failures = [.init(operation: .delete, status: errSecInteractionNotAllowed)]
         let previousWrites = fixture.keychain.calls.filter { $0.operation == .update || $0.operation == .add }.count
 
-        XCTAssertThrowsError(try fixture.remove()) { error in
+        await assertAsyncThrows(try await fixture.remove()) { error in
             guard case CredentialStoreError.keychain(errSecInteractionNotAllowed) = error else {
                 return XCTFail("Expected the original pairing-removal error, got \(error)")
             }
@@ -249,7 +249,7 @@ final class TailcatTransportTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(fixture.tunnel.closeCount, 0)
 
-        try fixture.remove()
+        try await fixture.remove()
         await fulfillment(of: [fixture.disconnected], timeout: 2)
         XCTAssertEqual(fixture.saveCount, 1)
         XCTAssertEqual(fixture.tunnel.closeCount, 1)
@@ -266,7 +266,7 @@ final class TailcatTransportTests: XCTestCase {
         fixture.instance.localLabel = "Pending edit"
         fixture.keychain.failures = [.init(operation: .add, status: errSecInteractionNotAllowed)]
 
-        XCTAssertThrowsError(try fixture.remove()) { error in
+        await assertAsyncThrows(try await fixture.remove()) { error in
             guard case TailcatError.pairingRestoreFailed = error else {
                 return XCTFail("Expected restoration error to replace save error, got \(error)")
             }
@@ -283,10 +283,10 @@ final class TailcatTransportTests: XCTestCase {
     }
 
     @MainActor
-    func testPairingSnapshotFailureDoesNotRemovePairingOrSaveDeletion() throws {
+    func testPairingSnapshotFailureDoesNotRemovePairingOrSaveDeletion() async throws {
         let fixture = try TailcatRemovalFixture()
         fixture.keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]
-        XCTAssertThrowsError(try fixture.remove())
+        await assertAsyncThrows(try await fixture.remove())
         XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<PortOSInstance>()), 1)
         XCTAssertEqual(fixture.state.selectedInstanceID, fixture.instance.localID)
         XCTAssertEqual(try fixture.store.connection(for: fixture.instance.localID), fixture.connection)
@@ -296,7 +296,7 @@ final class TailcatTransportTests: XCTestCase {
     }
 
     @MainActor
-    func testFleetSyncCannotExportOrOverwriteDeviceOwnedProfiles() throws {
+    func testFleetSyncCannotExportOrOverwriteDeviceOwnedProfiles() async throws {
         let container = try ModelContainer(for: PortOSInstance.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let context = container.mainContext
         let id = UUID()
@@ -308,7 +308,7 @@ final class TailcatTransportTests: XCTestCase {
         cloudReplacement.syncUpdatedAt = .distantFuture
         let cloud = TailcatTestFleetStore(profiles: [SyncedInstanceProfile(instance: cloudReplacement)])
         let coordinator = FleetSyncCoordinator(store: cloud, credentials: TailcatTestCredentialStore())
-        _ = try coordinator.synchronize(modelContext: context)
+        _ = try await coordinator.synchronize(modelContext: context)
         XCTAssertTrue(local.usesTailcat)
         XCTAssertTrue(cloud.profiles.isEmpty)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PortOSInstance>()), 1)
@@ -414,7 +414,7 @@ private final class TailcatRemovalFixture {
     }
 
     deinit { defaults.removePersistentDomain(forName: suite) }
-    func remove() throws { try state.removeFleetInstance(instance, modelContext: context) }
+    func remove() async throws { try await state.removeFleetInstance(instance, modelContext: context) }
 }
 
 /// Keeps removal tests off the device Keychain while exercising session cleanup.

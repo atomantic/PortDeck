@@ -219,9 +219,16 @@ struct PortOSAPIClient: Sendable {
     /// server with a best-effort `POST /api/auth/logout`. Removal is complete when
     /// this returns; the returned task only reports when the revocation finishes.
     @discardableResult
-    func endSession(baseURL: URL, knownToken: String? = nil) async -> Task<Void, Never>? {
-        guard let token = await sessions.remove(for: Self.sessionKey(baseURL)) ?? knownToken,
-              let url = try? makeURL(baseURL: baseURL, path: "/api/auth/logout") else { return nil }
+    func endSession(baseURL: URL) async -> Task<Void, Never>? {
+        let token = await sessions.remove(for: Self.sessionKey(baseURL))
+        return revokeSession(baseURL: baseURL, token: token)
+    }
+
+    /// Revoke only the session already removed during fleet cleanup. A replacement
+    /// may have logged in at this endpoint in the meantime.
+    @discardableResult
+    func revokeSession(baseURL: URL, token: String?) -> Task<Void, Never>? {
+        guard let token, let url = try? makeURL(baseURL: baseURL, path: "/api/auth/logout") else { return nil }
         var request = makeRequest(url: url, method: "POST", body: Data("{}".utf8), token: token)
         request.httpShouldHandleCookies = false
         let transport = transport
@@ -478,6 +485,8 @@ struct PortOSAPIClient: Sendable {
             token = current
         } else {
             token = try await sessions.login(for: key, using: login)
+            // The profile may have disappeared or changed while login was in flight.
+            guard await sessions.token(for: key) == token else { throw CancellationError() }
         }
         return try await sendWithSession(url: url, method: method, body: body, token: token, key: key)
     }

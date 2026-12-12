@@ -2,6 +2,26 @@ import XCTest
 @testable import PortDeck
 
 final class ActionArgumentsTests: XCTestCase {
+    func testWiderPageDoesNotMutateTheCommittedLimitOrOverflow() throws {
+        var state = ActionArgumentState()
+        state.setValue("5", for: "limit")
+        let page = try XCTUnwrap(state.nextPage(key: "limit", rowCount: 8, step: 5))
+        XCTAssertEqual(page.integer(for: "limit"), 13)
+        XCTAssertEqual(state.integer(for: "limit"), 5)
+        XCTAssertEqual(state.nextPage(key: "limit", rowCount: 8, step: 5), page)
+        state.setValue(String(Int.max), for: "limit")
+        XCTAssertNil(state.nextPage(key: "limit", rowCount: 8, step: 5))
+    }
+
+    func testNonFiniteNumbersAreRejectedBeforeJSONEncoding() throws {
+        let action = try PaletteActionFixture.make(properties: #"{"weight":{"type":"number"}}"#)
+        var state = ActionArgumentState()
+        for value in ["nan", "inf", "1e999"] {
+            state.setValue(value, for: "weight")
+            XCTAssertThrowsError(try ActionArgumentBuilder.build(action: action, state: state))
+        }
+    }
+
     func testEmptyOptionalFieldsAreOmittedSoPortOSKeepsItsDefaults() throws {
         let action = try PaletteActionFixture.make(properties: #"{"limit":{"type":"integer"}}"#)
         let arguments = try ActionArgumentBuilder.build(action: action, state: ActionArgumentState())

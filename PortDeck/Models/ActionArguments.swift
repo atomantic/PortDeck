@@ -34,6 +34,16 @@ struct ActionArgumentState: Equatable, Sendable {
 
     func boolean(for name: String) -> Bool { booleans[name] ?? false }
 
+    /// Commit this copy only when the wider request succeeds.
+    func nextPage(key: String, rowCount: Int, step: Int) -> Self? {
+        let current = max(integer(for: key) ?? step, rowCount)
+        let (limit, overflow) = current.addingReportingOverflow(step)
+        guard !overflow else { return nil }
+        var page = self
+        page.setValue(String(limit), for: key)
+        return page
+    }
+
     func integer(for name: String) -> Int? { Int(value(for: name).trimmingCharacters(in: .whitespaces)) }
 }
 
@@ -82,7 +92,7 @@ enum ActionArgumentBuilder {
             guard let parsed = Int(value) else { throw ActionArgumentError.notAWholeNumber(name) }
             return .number(Double(parsed))
         case "number":
-            guard let parsed = Double(value) else { throw ActionArgumentError.notANumber(name) }
+            guard let parsed = Double(value), parsed.isFinite else { throw ActionArgumentError.notANumber(name) }
             return .number(parsed)
         case "object", "array":
             guard let data = value.data(using: .utf8),
