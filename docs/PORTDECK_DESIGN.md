@@ -44,7 +44,9 @@ server-side device admission/revocation is tracked separately.
 
 When iCloud sync is enabled, PortDeck writes each direct profile and its password as separate synchronizable Keychain items. Deleted profiles leave a timestamped deletion record. SwiftData remains the device-local working set. Disabling sync copies available passwords back into device-only Keychain items and stops profile synchronization; it does not erase the user's other iCloud Keychain copies.
 
-Run the [two-phone iCloud Keychain release check](ICLOUD_FLEET_RELEASE_CHECK.md) to measure delivery and verify recovery on signed devices.
+Automatic and manual sync requests share one scan. A serialized worker reconciles immutable profiles and handles Keychain I/O. The main actor rechecks revisions before applying the results to SwiftData. Edits, removal and opt-out cancel a pending scan. Once credential changes begin, they wait for reconciliation to finish.
+
+See the [Fleet sync measurements](FLEET_SYNC_PERFORMANCE.md) for the simulator benchmark. Run the [two-phone iCloud Keychain release check](ICLOUD_FLEET_RELEASE_CHECK.md) to measure delivery and verify recovery on signed devices.
 
 ## Security boundaries
 

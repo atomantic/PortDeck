@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00040F9156EEEBD0195FD15C /* RemoteDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A31BCAC6D377780A03C5578 /* RemoteDesktopView.swift */; };
+		0170C450DD4A8B0B8505E784 /* FleetSyncConcurrencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C4884B52EC85C71E4071ED /* FleetSyncConcurrencyTests.swift */; };
 		0273C1FE0888B2E0D55CD108 /* PortOSAPIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A3090AE0C4E1E1A0F60180 /* PortOSAPIModels.swift */; };
 		06D1F82A8D5257FF2A7D6ED3 /* PaletteActionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86E88594C42166D3ECB87D6 /* PaletteActionFixture.swift */; };
 		08381E808646DF3B61439FE8 /* TailcatSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A3D7457AFE39CCAF400DD52 /* TailcatSettingsSection.swift */; };
@@ -182,6 +183,7 @@
 		E1B27EB5FFEF699BCAB1D6B4 /* ActionArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionArguments.swift; sourceTree = "<group>"; };
 		E4466967E5BD54DEB9A21233 /* CaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureView.swift; sourceTree = "<group>"; };
 		E5BC679082B3D7AA56827FB9 /* ComposerSubmissionOwnership.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerSubmissionOwnership.swift; sourceTree = "<group>"; };
+		E5C4884B52EC85C71E4071ED /* FleetSyncConcurrencyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetSyncConcurrencyTests.swift; sourceTree = "<group>"; };
 		E855A9ADBAD3D7452DAD967B /* AddTailcatInstanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddTailcatInstanceView.swift; sourceTree = "<group>"; };
 		E89636D4534E45BF9698331D /* ActionResultDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionResultDisplay.swift; sourceTree = "<group>"; };
 		F6DEB69F83D1B6FC2C5B5DEB /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
@@ -292,6 +294,7 @@
 				73751CAAA98EB04FCD634273 /* FleetModelStoreTests.swift */,
 				4F651D909E74B6CD32AAD87E /* FleetRefreshTests.swift */,
 				C85C3E0C018CA085C75D3AF1 /* FleetRemovalTests.swift */,
+				E5C4884B52EC85C71E4071ED /* FleetSyncConcurrencyTests.swift */,
 				379A4627E3385FE1B3BDE3CB /* FleetSyncCoordinatorTests.swift */,
 				26944954F2285FE367F5D371 /* ICloudFleetSyncStoreTests.swift */,
 				2F2CEB20C6B541ED301A25BD /* InMemoryKeychainItemClient.swift */,
@@ -553,6 +556,7 @@
 				449C28E0BE65991762D4B6B1 /* FleetModelStoreTests.swift in Sources */,
 				70560B99EB2F5825873ECD3B /* FleetRefreshTests.swift in Sources */,
 				F796A5D1995E2BBD4EBE2AA8 /* FleetRemovalTests.swift in Sources */,
+				0170C450DD4A8B0B8505E784 /* FleetSyncConcurrencyTests.swift in Sources */,
 				13BB1A86E5F4D85512A2D592 /* FleetSyncCoordinatorTests.swift in Sources */,
 				2452C87D2461089ABE6B329C /* ICloudFleetSyncStoreTests.swift in Sources */,
 				804FE19BF322E51D845173D6 /* InMemoryKeychainItemClient.swift in Sources */,
