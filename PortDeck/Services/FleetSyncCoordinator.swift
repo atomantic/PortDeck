@@ -81,7 +81,7 @@ struct FleetSyncCoordinator {
         // A profile last edited on a faster clock must stay deleted there too.
         let remote = previous.first { $0.localID == route.id }
         let latest = max(revision, remote?.effectiveDate ?? .distantPast)
-        let deletion = SyncedInstanceProfile(instance: instance, deletedAt: max(.now, latest))
+        let deletion = SyncedInstanceProfile(instance: instance, deletedAt: max(.now, latest)).minimized
         try await worker.publish(previous.filter { $0.localID != route.id } + [deletion], comparedTo: previous)
     }
 }
@@ -134,7 +134,8 @@ actor FleetSyncWorker {
                 winners[profile.localID] = profile
             }
         }
-        return Plan(previous: previous, winners: Array(winners.values),
+        // Minimizing here also rewrites deletion records saved by earlier versions.
+        return Plan(previous: previous, winners: winners.values.map(\.minimized),
                     uploads: optingIn ? uploads : nil, retirements: retirements)
     }
 

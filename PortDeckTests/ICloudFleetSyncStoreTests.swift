@@ -113,6 +113,27 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         }
     }
 
+    func testSyncStripsRemovedInstanceDetailsFromExistingDeletionRecordOnce() async throws {
+        let client = InMemoryKeychainItemClient()
+        let id = UUID().uuidString
+        client.seed(service: service, account: id,
+                    data: Data(legacyJSON(id: id, deletedAt: "\"2001-01-01T00:00:20Z\"").utf8))
+        let store = makeStore(client)
+        let coordinator = FleetSyncCoordinator(store: store, credentials: TrackingCredentials())
+        let context = try makeContext()
+
+        _ = try await coordinator.synchronize(modelContext: context)
+        let stored = String(decoding: try XCTUnwrap(client.data(account: id)), as: UTF8.self)
+        for detail in ["example.ts.net", "Studio", "studio", "instance-1", "1.2.3"] {
+            XCTAssertFalse(stored.contains(detail), "\(detail) must not outlive the removed instance")
+        }
+        XCTAssertEqual(try store.loadProfiles().first?.deletedAt, Date(timeIntervalSinceReferenceDate: 20))
+
+        let baseline = client.calls.count
+        _ = try await coordinator.synchronize(modelContext: context)
+        XCTAssertTrue(client.calls.dropFirst(baseline).allSatisfy { $0.operation == .read })
+    }
+
     func testOldDecoderCanReadNewLiveAndDeletedRecords() throws {
         let keychain = InMemoryKeychainItemClient()
         let store = makeStore(keychain)
