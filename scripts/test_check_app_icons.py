@@ -12,7 +12,7 @@ GRAY, RGB, PALETTE, GRAY_ALPHA, RGBA = 0, 2, 3, 4, 6
 CHANNELS = {GRAY: 1, RGB: 3, PALETTE: 1, GRAY_ALPHA: 2, RGBA: 4}
 
 
-def png(color_type, *extra_chunks, size=1024, depth=8, interlace=0, pixels=None, image_data=None):
+def png(color_type, *extra_chunks, size=1024, depth=8, interlace=0, pixels=None, image_data=None, ending=b""):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     if pixels is None:
@@ -22,7 +22,7 @@ def png(color_type, *extra_chunks, size=1024, depth=8, interlace=0, pixels=None,
         chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, depth, color_type, 0, 0, interlace)),
         *(chunk(kind, data) for kind, data in extra_chunks),
         chunk(b"IDAT", image_data or zlib.compress(pixels)),
-        chunk(b"IEND", b""),
+        chunk(b"IEND", ending),
     ])
 
 
@@ -42,6 +42,7 @@ class CheckIconsTests(unittest.TestCase):
         shape = "not a 1024x1024 RGB image without interlacing"
         icons = {
             "opaque.png": (opaque, None),
+            "opaque-with-metadata.png": (png(RGB, (b"tEXt", b"a"), (b"IDAT", b"")), None),
             "opaque-16-bit.png": (png(RGB, depth=16), None),
             "alpha.PNG": (transparent, "has transparency"),
             "alpha\n  hasAlpha: no\n.png": (transparent, "has transparency"),
@@ -56,6 +57,9 @@ class CheckIconsTests(unittest.TestCase):
             "short.png": (png(RGB, pixels=bytes(rows - 1)), "corrupt image data"),
             "oversized.png": (png(RGB, pixels=bytes(rows * 4)), "corrupt image data"),
             "bad-filter.png": (png(RGB, pixels=b"\5" + bytes(rows - 1)), "corrupt image data"),
+            "unknown-critical.png": (png(RGB, (b"ABCD", b"")), "corrupt image data"),
+            "split-pixels.png": (png(RGB, (b"IDAT", b""), (b"tEXt", b"")), "corrupt image data"),
+            "filled-end.png": (png(RGB, ending=b"x"), "corrupt image data"),
             "bad-checksum.png": (opaque.replace(b"IDAT", b"IDAt"), "corrupt image data"),
             "truncated.png": (opaque[:-12], "corrupt image data"),
             "missing.png": (None, "No such file or directory"),

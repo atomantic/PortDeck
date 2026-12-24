@@ -3,6 +3,7 @@ import json
 import struct
 import sys
 import zlib
+from itertools import groupby
 from pathlib import Path
 
 SIZE = 1024
@@ -14,7 +15,7 @@ def png_problem(data):
     """Return why this image cannot be the App Store icon, or None."""
     if not data.startswith(b"\x89PNG\r\n\x1a\n") or data[12:16] != b"IHDR":
         return "not a PNG file"
-    offset, chunks = 8, {}
+    offset, kinds, chunks = 8, [], {}
     try:
         while b"IEND" not in chunks:
             length, kind = struct.unpack_from(">I4s", data, offset)
@@ -22,12 +23,17 @@ def png_problem(data):
             if struct.unpack_from(">I", data, offset + 8 + length)[0] != zlib.crc32(kind + body):
                 return "corrupt image data"
             chunks[kind] = chunks.get(kind, b"") + body
+            kinds.append(kind)
             offset += 12 + length
         width, height, depth, color_type, *other = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
         if color_type in ALPHA_COLOR_TYPES or b"tRNS" in chunks:
             return "has transparency"
         if (width, height, color_type) != (SIZE, SIZE, RGB) or depth not in (8, 16) or any(other):
             return "not a 1024x1024 RGB image without interlacing"
+        # An uppercase first letter marks a chunk that decoders must understand.
+        critical = [kind for kind, _ in groupby(kinds) if kind[:1].isupper()]
+        if critical != [b"IHDR", b"IDAT", b"IEND"] or chunks[b"IEND"]:
+            return "corrupt image data"
         # Every row is a filter number from 0 to 4 followed by its pixels.
         row = 1 + SIZE * 3 * depth // 8
         inflater = zlib.decompressobj()
