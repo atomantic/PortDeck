@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 3,
+  "repository": "ba27f197f86be4e3253030d2a3af0465fae30b62cf8a1a7c2373af0a50e15145",
+  "reportVersion": 1,
+  "categories": [
+    "code-quality",
+    "security",
+    "test-coverage"
+  ],
+  "coverage": [
+    "broad",
+    "partial",
+    "unavailable",
+    "not-applicable"
+  ],
+  "confidence": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "measurements": [
+    ["2026-10-23T19:01:14.172Z",1,78,7,0,1,73,73],
+    ["2026-10-23T19:19:59.604Z",0,78,6,0,2,59,59],
+    ["2026-10-23T19:24:21.749Z",2,45,8,0,2,58,58]
+  ]
+}
