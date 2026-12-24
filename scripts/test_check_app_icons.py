@@ -34,13 +34,14 @@ class CheckIconsTests(unittest.TestCase):
             (root / "opaque.png").write_bytes(png(RGB, bytes([1, 2, 3])))
             (root / "opaque-palette.png").write_bytes(png(PALETTE, b"\0", palette))
             (root / "alpha.png").write_bytes(png(RGBA, bytes([255, 0, 0, 128])))
+            (root / "alpha hasAlpha: no.png").write_bytes(png(RGBA, bytes([255, 0, 0, 128])))
             (root / "alpha-palette.png").write_bytes(png(PALETTE, b"\0", palette, (b"tRNS", b"\x80")))
             (root / "broken.png").write_bytes(b"\x89PNG\r\n\x1a\nnot an image")
             subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", str(root / "opaque.png"),
                             "--out", str(root / "jpeg.png")], check=True, capture_output=True)
             self.assertEqual((root / "jpeg.png").read_bytes()[:2], b"\xff\xd8")
             self.assertEqual([icon.name for icon in rejected_icons(root)],
-                             ["alpha-palette.png", "alpha.png", "broken.png", "jpeg.png"])
+                             ["alpha hasAlpha: no.png", "alpha-palette.png", "alpha.png", "broken.png", "jpeg.png"])
 
     def test_missing_icons_are_an_error(self):
         with tempfile.TemporaryDirectory() as directory:

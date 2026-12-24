@@ -1,4 +1,5 @@
 """Reject App Store icons that carry an alpha channel, using macOS's built-in sips."""
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -6,12 +7,14 @@ from pathlib import Path
 
 def is_opaque_png(icon):
     # sips trusts the file extension and reports "hasAlpha: no" for data it cannot decode,
-    # so check the PNG signature here and require a decoded width.
+    # so check the PNG signature here and require a decoded width. Match whole property lines:
+    # sips also prints the path, which could contain the same words.
     if not icon.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         return False
-    properties = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "hasAlpha", str(icon)],
-                                capture_output=True, text=True).stdout
-    return "pixelWidth: <nil>" not in properties and "hasAlpha: no" in properties
+    probe = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "hasAlpha", str(icon)],
+                           capture_output=True, text=True)
+    return probe.returncode == 0 and bool(
+        re.search(r"^  pixelWidth: [1-9]\d*\n  hasAlpha: no$", probe.stdout, re.MULTILINE))
 
 
 def rejected_icons(directory):
