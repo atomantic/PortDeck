@@ -27,7 +27,9 @@ def png(color_type, *extra_chunks, size=1024, depth=8, interlace=0, pixels=None,
 
 
 def write_catalog(root, names):
-    images = [{"filename": name} for name in names] + [{"idiom": "universal"}]
+    images = [{"filename": name, "size": "60x60", "scale": "2x"} if name.startswith("120-")
+              else {"filename": name, "size": "1024x1024"} for name in names]
+    images.append({"idiom": "universal", "size": "1024x1024"})
     (root / "Contents.json").write_text(json.dumps({"images": images}))
 
 
@@ -42,8 +44,11 @@ class CheckIconsTests(unittest.TestCase):
         shape = "not a 1024x1024 RGB image without interlacing"
         icons = {
             "opaque.png": (opaque, None),
-            "opaque-with-metadata.png": (png(RGB, (b"tEXt", b"a"), (b"IDAT", b"")), None),
+            "opaque-with-metadata.png": (png(RGB, (b"tEXt", b"Title\0Icon"), (b"IDAT", b"")), None),
             "opaque-with-palette.png": (png(RGB, (b"PLTE", bytes(6))), None),
+            "120-opaque.png": (png(RGB, size=120), None),
+            "120-alpha.png": (png(RGBA, size=120), "has transparency"),
+            "120-oversized.png": (opaque, "not a 120x120 RGB image without interlacing"),
             "opaque-16-bit.png": (png(RGB, depth=16), None),
             "alpha.PNG": (transparent, "has transparency"),
             "alpha\n  hasAlpha: no\n.png": (transparent, "has transparency"),
@@ -59,7 +64,8 @@ class CheckIconsTests(unittest.TestCase):
             "oversized.png": (png(RGB, pixels=bytes(rows * 4)), "corrupt image data"),
             "bad-filter.png": (png(RGB, pixels=b"\5" + bytes(rows - 1)), "corrupt image data"),
             "unknown-critical.png": (png(RGB, (b"ABCD", b"")), "corrupt image data"),
-            "split-pixels.png": (png(RGB, (b"IDAT", b""), (b"tEXt", b"")), "corrupt image data"),
+            "bad-chunk-name.png": (png(RGB, (b"a123", b"")), "corrupt image data"),
+            "split-pixels.png": (png(RGB, (b"IDAT", b""), (b"tEXt", b"Title\0Icon")), "corrupt image data"),
             "bad-palette.png": (png(RGB, (b"PLTE", bytes(4))), "corrupt image data"),
             "two-headers.png": (png(RGB, (b"IHDR", b"")), "corrupt image data"),
             "after-end.png": (opaque + opaque[-12:], "corrupt image data"),
