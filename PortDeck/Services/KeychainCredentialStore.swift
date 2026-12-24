@@ -44,12 +44,11 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     func password(for instanceID: UUID) throws -> String? {
-        if iCloudEnabled() {
-            return try readPassword(for: instanceID, synchronizable: true)
-                ?? readPassword(for: instanceID, synchronizable: false)
-        }
-        return try readPassword(for: instanceID, synchronizable: false)
-            ?? readPassword(for: instanceID, synchronizable: true)
+        let preferred = iCloudEnabled()
+        let password = try readPassword(for: instanceID, synchronizable: preferred)
+            ?? readPassword(for: instanceID, synchronizable: !preferred)
+        // An empty device item records a removal; see removePassword.
+        return password?.isEmpty == true ? nil : password
     }
 
     func setPassword(_ password: String, for instanceID: UUID) throws {
@@ -63,8 +62,15 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     func removePassword(for instanceID: UUID) throws {
-        try deletePassword(for: instanceID, synchronizable: false)
-        if iCloudEnabled() { try deletePassword(for: instanceID, synchronizable: true) }
+        if iCloudEnabled() {
+            try removeBothCopies(for: instanceID)
+        } else if keychain.copyMatching(baseQuery(instanceID, synchronizable: true)).status == errSecItemNotFound {
+            try deletePassword(for: instanceID, synchronizable: false)
+        } else {
+            // Opted-in devices keep the iCloud copy. An empty device item stops
+            // this one from falling back to it, possibly for a different host.
+            try writePassword("", for: instanceID, synchronizable: false)
+        }
     }
 
     func discardDeviceFallback(for instanceID: UUID) throws {
@@ -77,6 +83,11 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
             let password = try readPassword(for: instanceID, synchronizable: sourceIsICloud)
                 ?? readPassword(for: instanceID, synchronizable: toICloud)
             guard let password else { continue }
+            if password.isEmpty {
+                // Rejoining sync also carries a removal made while opted out.
+                if toICloud { try removeBothCopies(for: instanceID) }
+                continue
+            }
             try writePassword(password, for: instanceID, synchronizable: toICloud)
             if toICloud { try deletePassword(for: instanceID, synchronizable: false) }
         }
@@ -110,6 +121,12 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
             : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let addStatus = keychain.add(insert)
         guard addStatus == errSecSuccess else { throw CredentialStoreError.keychain(addStatus) }
+    }
+
+    /// Clears iCloud first so a failure cannot expose its copy again.
+    private func removeBothCopies(for instanceID: UUID) throws {
+        try deletePassword(for: instanceID, synchronizable: true)
+        try deletePassword(for: instanceID, synchronizable: false)
     }
 
     private func deletePassword(for instanceID: UUID, synchronizable: Bool) throws {

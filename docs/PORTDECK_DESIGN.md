@@ -42,7 +42,7 @@ server-side device admission/revocation is tracked separately.
 5. Save the connection profile in SwiftData and the password under the profile's local UUID in Keychain.
 6. Refresh health whenever Fleet opens or the user pulls to refresh; treat a gated `401` as authoritative even if an older health response omitted `authRequired`.
 
-When iCloud sync is enabled, PortDeck writes each direct profile and its password as separate synchronizable Keychain items. Deleted profiles leave a timestamped deletion record. SwiftData remains the device-local working set. Disabling sync copies available passwords back into device-only Keychain items and stops profile synchronization; it does not erase the user's other iCloud Keychain copies.
+When iCloud sync is enabled, PortDeck writes each direct profile and its password as separate synchronizable Keychain items. Deleted profiles leave a timestamped deletion record. SwiftData remains the device-local working set. Disabling sync copies available passwords back into device-only Keychain items and stops profile synchronization; it does not erase the user's other iCloud Keychain copies. Removing a password while sync is off makes this device ignore the retained iCloud copy, so an edited endpoint never receives it; rejoining sync carries that removal along with the winning profile.
 
 Automatic and manual sync requests share one scan. A serialized worker reconciles immutable profiles and handles Keychain I/O. The main actor rechecks revisions before applying the results to SwiftData. Edits, removal and opt-out cancel a pending scan. Once credential changes begin, they wait for reconciliation to finish.
 

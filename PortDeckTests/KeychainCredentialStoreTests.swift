@@ -140,8 +140,34 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertNotNil(client.attributes(service: service, account: id.uuidString, synchronizable: true))
         XCTAssertFalse(client.calls.contains { $0.operation == .delete })
         try store.removePassword(for: id)
-        XCTAssertNil(client.attributes(service: service, account: id.uuidString, synchronizable: false))
-        XCTAssertEqual(try store.password(for: id), "cloud password") // Documented cloud retention also permits fallback.
+        let removed = client.attributes(service: service, account: id.uuidString, synchronizable: false)
+        XCTAssertEqual(removed?[kSecValueData as String] as? Data, Data(), "Only an empty marker may remain on the device")
+        XCTAssertNil(try store.password(for: id), "A password removed on this device must not come back from iCloud")
+        XCTAssertEqual(try makeStore(client, enabled: true).password(for: id), "cloud password")
+    }
+
+    func testPasswordRemovedWhileOptedOutStaysRemovedUntilReplacedOrRejoined() throws {
+        let client = InMemoryKeychainItemClient()
+        let store = makeStore(client)
+        let replaced = UUID(), rejoined = UUID(), optedOutAgain = UUID()
+        for id in [replaced, rejoined, optedOutAgain] {
+            seed(client, id, "device password", sync: false)
+            seed(client, id, "cloud password", sync: true)
+            try store.removePassword(for: id)
+            XCTAssertNil(try store.password(for: id))
+        }
+
+        try store.setPassword("new password", for: replaced)
+        XCTAssertEqual(try store.password(for: replaced), "new password")
+
+        // Rejoining uploads this device's winning profile, including its lack of a password.
+        try store.migratePasswords(for: [rejoined], toICloud: true)
+        XCTAssertNil(client.attributes(service: service, account: rejoined.uuidString, synchronizable: true))
+        XCTAssertNil(client.attributes(service: service, account: rejoined.uuidString, synchronizable: false))
+
+        // A newer remote profile keeps its password, including after another opt-out.
+        try store.migratePasswords(for: [optedOutAgain], toICloud: false)
+        XCTAssertEqual(try store.password(for: optedOutAgain), "cloud password")
     }
 
     func testSynchronizableSetUpdatesDestinationBeforeRemovingLocalAndRemovalClearsBoth() throws {
@@ -190,6 +216,18 @@ final class KeychainCredentialStoreTests: XCTestCase {
         try store.removePassword(for: first)
         XCTAssertNil(try store.password(for: first))
         XCTAssertEqual(try store.password(for: second), "native second")
+
+        // The real Keychain must hand back the empty removal marker, not an error.
+        XCTAssertEqual(SystemKeychainItemClient().add([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: first.uuidString,
+            kSecAttrSynchronizable as String: false,
+            kSecValueData as String: Data()
+        ]), errSecSuccess)
+        XCTAssertNil(try store.password(for: first))
+        try store.setPassword("native replacement", for: first)
+        XCTAssertEqual(try store.password(for: first), "native replacement")
     }
 
     private func makeStore(_ client: InMemoryKeychainItemClient, enabled: Bool = false) -> KeychainCredentialStore {
@@ -286,6 +324,37 @@ final class CredentialSyncWorkflowTests: XCTestCase {
             _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
             XCTAssertEqual(local.baseURLString, remote.baseURLString)
             XCTAssertNil(try fixture.credentials.password(for: fixture.id))
+        }
+    }
+
+    func testOptedOutProfileMovedToPasswordFreeHostNeverSendsTheRetainedICloudPassword() async throws {
+        try await withFixture { fixture in
+            _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context)
+            _ = try await fixture.app.setICloudSyncEnabled(false, modelContext: fixture.context)
+            let instance = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<PortOSInstance>()).first)
+            // The save that Edit Instance performs when the new endpoint needs no password.
+            try await fixture.app.saveFleetProfile(instance, password: nil, modelContext: fixture.context) {
+                instance.baseURLString = "http://open.example:5555"
+                instance.authRequired = false
+                instance.markSyncMetadataChanged()
+            }
+
+            let transport = ScriptedTransport { request in
+                switch request.url?.path {
+                case "/api/system/health":
+                    .init(body: #"{"status":"ok","hostname":"open","name":"Open","authRequired":false}"#)
+                case "/api/instances": .init(body: #"{"self":null,"peers":[]}"#)
+                default: .init(status: 400, body: #"{"error":"Authentication is not enabled","code":"AUTH_NOT_ENABLED"}"#)
+                }
+            }
+            let check = try XCTUnwrap(InstanceRefresh(instance))
+            _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials)
+
+            let paths = await transport.paths
+            XCTAssertEqual(paths, ["/api/system/health", "/api/instances"])
+            XCTAssertEqual(instance.connectionState, .online)
+            XCTAssertNotNil(fixture.client.attributes(service: fixture.service, account: fixture.id.uuidString, synchronizable: true),
+                            "Other devices keep their iCloud copy")
         }
     }
 
