@@ -64,11 +64,9 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     func removePassword(for instanceID: UUID) throws {
         if iCloudEnabled() {
             try removeBothCopies(for: instanceID)
-        } else if keychain.copyMatching(baseQuery(instanceID, synchronizable: true)).status == errSecItemNotFound {
-            try deletePassword(for: instanceID, synchronizable: false)
         } else {
-            // Opted-in devices keep the iCloud copy. An empty device item stops
-            // this one from falling back to it, possibly for a different host.
+            // Opted-in devices keep, or may later add, an iCloud copy. An empty
+            // device item stops this one from using it, possibly for another host.
             try writePassword("", for: instanceID, synchronizable: false)
         }
     }

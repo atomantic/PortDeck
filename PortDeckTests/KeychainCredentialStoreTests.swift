@@ -157,13 +157,21 @@ final class KeychainCredentialStoreTests: XCTestCase {
             XCTAssertNil(try store.password(for: id))
         }
 
+        // Another device can add the iCloud copy after this one removed its password.
+        let addedLater = UUID()
+        try store.removePassword(for: addedLater)
+        seed(client, addedLater, "cloud password", sync: true)
+        XCTAssertNil(try store.password(for: addedLater))
+
         try store.setPassword("new password", for: replaced)
         XCTAssertEqual(try store.password(for: replaced), "new password")
 
         // Rejoining uploads this device's winning profile, including its lack of a password.
-        try store.migratePasswords(for: [rejoined], toICloud: true)
-        XCTAssertNil(client.attributes(service: service, account: rejoined.uuidString, synchronizable: true))
-        XCTAssertNil(client.attributes(service: service, account: rejoined.uuidString, synchronizable: false))
+        try store.migratePasswords(for: [rejoined, addedLater], toICloud: true)
+        for id in [rejoined, addedLater] {
+            XCTAssertNil(client.attributes(service: service, account: id.uuidString, synchronizable: true))
+            XCTAssertNil(client.attributes(service: service, account: id.uuidString, synchronizable: false))
+        }
 
         // A newer remote profile keeps its password, including after another opt-out.
         try store.migratePasswords(for: [optedOutAgain], toICloud: false)
@@ -204,8 +212,9 @@ final class KeychainCredentialStoreTests: XCTestCase {
         let store = KeychainCredentialStore(service: service, iCloudEnabled: { false })
         let first = UUID(), second = UUID()
         defer {
-            XCTAssertNoThrow(try store.removePassword(for: first))
-            XCTAssertNoThrow(try store.removePassword(for: second))
+            // Removal leaves an empty marker; this deletes the item itself.
+            XCTAssertNoThrow(try store.discardDeviceFallback(for: first))
+            XCTAssertNoThrow(try store.discardDeviceFallback(for: second))
         }
         XCTAssertNil(try store.password(for: first))
         try store.setPassword("native first", for: first)
@@ -214,18 +223,9 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertEqual(try store.password(for: first), "native updated")
         XCTAssertEqual(try store.password(for: second), "native second")
         try store.removePassword(for: first)
+        // Reading the real, empty removal marker must not report corrupt data.
         XCTAssertNil(try store.password(for: first))
         XCTAssertEqual(try store.password(for: second), "native second")
-
-        // The real Keychain must hand back the empty removal marker, not an error.
-        XCTAssertEqual(SystemKeychainItemClient().add([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: first.uuidString,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: Data()
-        ]), errSecSuccess)
-        XCTAssertNil(try store.password(for: first))
         try store.setPassword("native replacement", for: first)
         XCTAssertEqual(try store.password(for: first), "native replacement")
     }
@@ -350,8 +350,12 @@ final class CredentialSyncWorkflowTests: XCTestCase {
             let check = try XCTUnwrap(InstanceRefresh(instance))
             _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials)
 
-            let paths = await transport.paths
-            XCTAssertEqual(paths, ["/api/system/health", "/api/instances"])
+            let requests = await transport.requests
+            XCTAssertEqual(requests.map { $0.url?.path }, ["/api/system/health", "/api/instances"])
+            for request in requests {
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                XCTAssertNil(request.httpBody)
+            }
             XCTAssertEqual(instance.connectionState, .online)
             XCTAssertNotNil(fixture.client.attributes(service: fixture.service, account: fixture.id.uuidString, synchronizable: true),
                             "Other devices keep their iCloud copy")
