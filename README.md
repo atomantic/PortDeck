@@ -140,9 +140,10 @@ Run the screenshot publishing regression tests without simulators or Apple crede
 
 The deployment scripts need only `python3` (3.9 or newer, including the macOS system
 Python) and its standard library; there is nothing to install. Before building,
-`deploy.sh` stops if an app icon has an alpha channel, which App Store Connect rejects.
-CI runs the same check on every pull request. Re-export a rejected icon without
-transparency. Run the script tests with
+`deploy.sh` checks the app icon, and CI runs the same check on every pull request.
+Export the icon as an RGB PNG at the size in the asset catalog (1024×1024), with
+transparency and interlacing turned off. App Store Connect rejects icons with an alpha
+channel. Run the script tests with
 `python3 -m unittest discover -s scripts -p 'test_*.py'`. An existing `.venv-deploy`
 directory is no longer used and can be deleted.
 

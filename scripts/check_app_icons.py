@@ -58,7 +58,11 @@ def icon_problems(directory):
     for icon in icons:
         name = icon["filename"]
         # For example "60x60" at "2x" is 120 pixels.
-        size = round(float(icon["size"].split("x")[0]) * int(icon.get("scale", "1x")[:-1]))
+        points = re.fullmatch(r"([\d.]+)x\1", icon["size"])
+        if not points:
+            problems[name] = f"catalog size {icon['size']} is not square"
+            continue
+        size = round(float(points[1]) * int(icon.get("scale", "1x")[:-1]))
         try:
             problem = png_problem((Path(directory) / name).read_bytes(), size)
         except OSError as error:

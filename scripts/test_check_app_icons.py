@@ -84,6 +84,14 @@ class CheckIconsTests(unittest.TestCase):
             self.assertEqual(icon_problems(root),
                              {name: problem for name, (_, problem) in icons.items() if problem})
 
+    def test_catalog_slot_must_be_square(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "icon.png").write_bytes(png(RGB, size=120))
+            image = {"filename": "icon.png", "size": "60x40", "scale": "2x"}
+            (root / "Contents.json").write_text(json.dumps({"images": [image]}))
+            self.assertEqual(icon_problems(root), {"icon.png": "catalog size 60x40 is not square"})
+
     def test_catalog_without_icons_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
             write_catalog(Path(directory), [])
