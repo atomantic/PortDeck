@@ -158,7 +158,8 @@ actor FleetSyncWorker {
 
     func publish(_ profiles: [SyncedInstanceProfile], comparedTo previous: [SyncedInstanceProfile]) throws {
         try Task.checkCancellation()
-        try store.saveChanges(profiles, comparedTo: previous)
+        // This also rewrites deletion records that earlier versions saved in full.
+        try store.saveChanges(profiles.map(\.minimized), comparedTo: previous)
     }
 
     func retainLocalPasswords(for ids: [UUID]) throws {

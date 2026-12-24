@@ -8,10 +8,18 @@ extension URLSession: HTTPTransport {}
 
 /// Every redirect is checked before URLSession can send the next request.
 struct OriginBoundTransport: HTTPTransport {
-    private let session: URLSession
+    /// The shared session's disk cache would keep journal and Brain responses, and
+    /// the request's session token, outside the Keychain and after instance removal.
+    private static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    let session: URLSession
+
+    init(session: URLSession? = nil) {
+        self.session = session ?? Self.uncached
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {

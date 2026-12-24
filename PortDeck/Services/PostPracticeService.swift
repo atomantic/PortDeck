@@ -57,7 +57,8 @@ extension Error {
     }
 }
 
-/// The local copy exists only until the original host acknowledges the run or the user discards it.
+/// The local copy exists only until the original host acknowledges the run, the user
+/// discards it or its profile leaves the fleet.
 @MainActor
 @Observable
 final class PostPracticeRunStore {
@@ -83,6 +84,15 @@ final class PostPracticeRunStore {
     func discard(_ run: PendingPostPractice) {
         guard !submitting.contains(run.id), pending[run.profileID]?.id == run.id else { return }
         pending.removeValue(forKey: run.profileID)
+        persist()
+    }
+
+    /// A removed profile leaves no screen that could save or discard its run.
+    func reconcile(with profiles: [PortOSInstance]) {
+        let ids = Set(profiles.map(\.localID))
+        let kept = pending.filter { ids.contains($0.key) }
+        guard kept.count != pending.count else { return }
+        pending = kept
         persist()
     }
 

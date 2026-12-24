@@ -44,6 +44,8 @@ struct PortDeckApp: App {
                 state.selectedInstanceID = DemoData.primaryInstanceID
                 _appState = State(initialValue: state)
             } else {
+                // Earlier versions cached API responses and session tokens on disk.
+                URLCache.shared.removeAllCachedResponses()
                 _appState = State(initialValue: AppState())
             }
         } catch {

@@ -2,13 +2,13 @@ import Foundation
 
 struct SyncedInstanceProfile: Codable, Equatable, Sendable {
     let localID: UUID
-    let baseURLString: String
-    let localLabel: String
-    let instanceID: String?
-    let remoteName: String
-    let hostname: String
-    let version: String?
-    let authRequired: Bool
+    private(set) var baseURLString: String
+    private(set) var localLabel: String
+    private(set) var instanceID: String?
+    private(set) var remoteName: String
+    private(set) var hostname: String
+    private(set) var version: String?
+    private(set) var authRequired: Bool
     let addedAt: Date
     let updatedAt: Date
     let deletedAt: Date?
@@ -25,6 +25,22 @@ struct SyncedInstanceProfile: Codable, Equatable, Sendable {
         addedAt = instance.addedAt
         updatedAt = instance.syncUpdatedAt
         self.deletedAt = deletedAt
+    }
+
+    /// Deletion records stay in iCloud so other devices drop the instance. They need
+    /// only its ID and dates, not the removed address and names. Older clients
+    /// require the string keys, so those are emptied rather than omitted.
+    var minimized: Self {
+        guard isDeleted else { return self }
+        var record = self
+        record.baseURLString = ""
+        record.localLabel = ""
+        record.instanceID = nil
+        record.remoteName = ""
+        record.hostname = ""
+        record.version = nil
+        record.authRequired = false
+        return record
     }
 
     private enum CodingKeys: String, CodingKey {

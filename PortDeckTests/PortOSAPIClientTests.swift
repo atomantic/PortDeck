@@ -580,6 +580,39 @@ final class OriginBoundTransportTests: XCTestCase {
         XCTAssertEqual(login, ["password": "secret"])
     }
 
+    func testJournalResponsesAndSessionTokensStayOutOfTheURLCache() async throws {
+        // PortOS sends an ETag and no Cache-Control, which URLCache stores.
+        let source = try await LocalHTTPFixture.start { request in
+            if request.path == "/api/auth/login" { return .session }
+            let date = request.path.split(separator: "/").last ?? ""
+            return .init(
+                status: 200,
+                headers: ["Content-Type": "application/json", "ETag": "W/\"\(date)\""],
+                body: #"{"date":"\#(date)","entry":"private journal"}"#
+            )
+        }
+        defer { source.stop() }
+        func day(_ date: String) -> URLRequest {
+            URLRequest(url: source.baseURL.appendingPathComponent("api/brain/daily-log/\(date)"))
+        }
+        func cached(_ date: String) -> CachedURLResponse? { URLCache.shared.cachedResponse(for: day(date)) }
+        defer { URLCache.shared.removeCachedResponse(for: day("2026-10-25")) }
+
+        // No cache on the session covers every request it sends, including login.
+        XCTAssertNil(OriginBoundTransport().session.configuration.urlCache)
+        _ = try await PortOSAPIClient().dailyLogDay("2026-10-24", baseURL: source.baseURL, password: "secret")
+        // Positive control: the same authenticated request is cached by the shared session.
+        _ = try await PortOSAPIClient(transport: OriginBoundTransport(session: .shared))
+            .dailyLogDay("2026-10-25", baseURL: source.baseURL, password: "secret")
+
+        // The cache stores asynchronously.
+        for _ in 0..<200 where cached("2026-10-25") == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(cached("2026-10-25"))
+        XCTAssertNil(cached("2026-10-24"))
+    }
+
     func testCancellationDoesNotDisableOriginBoundRetry() async throws {
         let received = expectation(description: "Initial request received")
         let target = try await LocalHTTPFixture.start { _ in .json(#"{"id":"wrong","status":"pending"}"#) }
