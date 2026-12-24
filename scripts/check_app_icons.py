@@ -5,9 +5,12 @@ from pathlib import Path
 
 
 def is_opaque_png(icon):
+    # sips trusts the file extension and reports "hasAlpha: no" for data it cannot decode,
+    # so check the PNG signature here and require a decoded width.
+    if not icon.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
     properties = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "hasAlpha", str(icon)],
                                 capture_output=True, text=True).stdout
-    # sips exits 0 and reports "hasAlpha: no" for a file that is not an image, but gives it no width.
     return "pixelWidth: <nil>" not in properties and "hasAlpha: no" in properties
 
 

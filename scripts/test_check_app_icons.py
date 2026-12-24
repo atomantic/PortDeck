@@ -1,5 +1,6 @@
 """Deployment regression: transparent icons are caught before Apple rejects the upload."""
 import struct
+import subprocess
 import tempfile
 import unittest
 import zlib
@@ -26,7 +27,7 @@ class CheckIconsTests(unittest.TestCase):
     def test_committed_app_icons_are_opaque(self):
         self.assertEqual(rejected_icons(APP_ICONS), [])
 
-    def test_only_rejected_icons_or_unreadable_data_are_rejected(self):
+    def test_only_transparent_or_non_png_icons_are_rejected(self):
         palette = (b"PLTE", bytes([1, 2, 3]))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -34,9 +35,12 @@ class CheckIconsTests(unittest.TestCase):
             (root / "opaque-palette.png").write_bytes(png(PALETTE, b"\0", palette))
             (root / "alpha.png").write_bytes(png(RGBA, bytes([255, 0, 0, 128])))
             (root / "alpha-palette.png").write_bytes(png(PALETTE, b"\0", palette, (b"tRNS", b"\x80")))
-            (root / "broken.png").write_bytes(b"not an image")
+            (root / "broken.png").write_bytes(b"\x89PNG\r\n\x1a\nnot an image")
+            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", str(root / "opaque.png"),
+                            "--out", str(root / "jpeg.png")], check=True, capture_output=True)
+            self.assertEqual((root / "jpeg.png").read_bytes()[:2], b"\xff\xd8")
             self.assertEqual([icon.name for icon in rejected_icons(root)],
-                             ["alpha-palette.png", "alpha.png", "broken.png"])
+                             ["alpha-palette.png", "alpha.png", "broken.png", "jpeg.png"])
 
     def test_missing_icons_are_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
