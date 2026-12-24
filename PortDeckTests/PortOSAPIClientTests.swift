@@ -583,26 +583,34 @@ final class OriginBoundTransportTests: XCTestCase {
     func testJournalResponsesAndSessionTokensStayOutOfTheURLCache() async throws {
         // PortOS sends an ETag and no Cache-Control, which URLCache stores.
         let source = try await LocalHTTPFixture.start { request in
-            request.path == "/api/auth/login" ? .session : .init(
+            if request.path == "/api/auth/login" { return .session }
+            let date = request.path.split(separator: "/").last ?? ""
+            return .init(
                 status: 200,
-                headers: ["Content-Type": "application/json", "ETag": "W/\"fixture\""],
-                body: #"{"date":"2026-10-24","entry":"private journal"}"#
+                headers: ["Content-Type": "application/json", "ETag": "W/\"\(date)\""],
+                body: #"{"date":"\#(date)","entry":"private journal"}"#
             )
         }
         defer { source.stop() }
-        let control = URLRequest(url: source.baseURL.appendingPathComponent("control"))
+        func cached(_ date: String) -> CachedURLResponse? {
+            let url = source.baseURL.appendingPathComponent("api/brain/daily-log/\(date)")
+            return URLCache.shared.cachedResponse(for: URLRequest(url: url))
+        }
+        defer { URLCache.shared.removeAllCachedResponses() }
+
+        // No cache on the session covers every request it sends, including login.
         XCTAssertNil(OriginBoundTransport().session.configuration.urlCache)
         _ = try await PortOSAPIClient().dailyLogDay("2026-10-24", baseURL: source.baseURL, password: "secret")
-        _ = try await OriginBoundTransport(session: .shared).data(for: control)
-        defer { URLCache.shared.removeCachedResponse(for: control) }
+        // Positive control: the same authenticated request is cached by the shared session.
+        _ = try await PortOSAPIClient(transport: OriginBoundTransport(session: .shared))
+            .dailyLogDay("2026-10-25", baseURL: source.baseURL, password: "secret")
 
-        // The cache stores asynchronously. The control proves this response is cacheable.
-        for _ in 0..<200 where URLCache.shared.cachedResponse(for: control) == nil {
+        // The cache stores asynchronously.
+        for _ in 0..<200 where cached("2026-10-25") == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertNotNil(URLCache.shared.cachedResponse(for: control))
-        let journal = URLRequest(url: source.baseURL.appendingPathComponent("api/brain/daily-log/2026-10-24"))
-        XCTAssertNil(URLCache.shared.cachedResponse(for: journal))
+        XCTAssertNotNil(cached("2026-10-25"))
+        XCTAssertNil(cached("2026-10-24"))
     }
 
     func testCancellationDoesNotDisableOriginBoundRetry() async throws {
