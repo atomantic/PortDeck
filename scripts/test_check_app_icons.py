@@ -43,6 +43,7 @@ class CheckIconsTests(unittest.TestCase):
         icons = {
             "opaque.png": (opaque, None),
             "opaque-with-metadata.png": (png(RGB, (b"tEXt", b"a"), (b"IDAT", b"")), None),
+            "opaque-with-palette.png": (png(RGB, (b"PLTE", bytes(6))), None),
             "opaque-16-bit.png": (png(RGB, depth=16), None),
             "alpha.PNG": (transparent, "has transparency"),
             "alpha\n  hasAlpha: no\n.png": (transparent, "has transparency"),
@@ -59,6 +60,9 @@ class CheckIconsTests(unittest.TestCase):
             "bad-filter.png": (png(RGB, pixels=b"\5" + bytes(rows - 1)), "corrupt image data"),
             "unknown-critical.png": (png(RGB, (b"ABCD", b"")), "corrupt image data"),
             "split-pixels.png": (png(RGB, (b"IDAT", b""), (b"tEXt", b"")), "corrupt image data"),
+            "bad-palette.png": (png(RGB, (b"PLTE", bytes(4))), "corrupt image data"),
+            "two-headers.png": (png(RGB, (b"IHDR", b"")), "corrupt image data"),
+            "after-end.png": (opaque + opaque[-12:], "corrupt image data"),
             "filled-end.png": (png(RGB, ending=b"x"), "corrupt image data"),
             "bad-checksum.png": (opaque.replace(b"IDAT", b"IDAt"), "corrupt image data"),
             "truncated.png": (opaque[:-12], "corrupt image data"),
