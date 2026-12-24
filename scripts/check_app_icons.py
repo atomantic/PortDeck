@@ -1,4 +1,5 @@
 """Reject App Store icons that carry an alpha channel, using macOS's built-in sips."""
+import json
 import re
 import subprocess
 import sys
@@ -18,9 +19,10 @@ def is_opaque_png(icon):
 
 
 def rejected_icons(directory):
-    icons = sorted(Path(directory).glob("*.png"))
+    images = json.loads((Path(directory) / "Contents.json").read_text())["images"]
+    icons = [Path(directory) / image["filename"] for image in images if "filename" in image]
     if not icons:
-        raise RuntimeError(f"No PNG icons found in {directory}")
+        raise RuntimeError(f"The asset catalog in {directory} names no icons")
     return [icon for icon in icons if not is_opaque_png(icon)]
 
 
