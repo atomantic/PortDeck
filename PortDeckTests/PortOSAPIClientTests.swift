@@ -580,6 +580,30 @@ final class OriginBoundTransportTests: XCTestCase {
         XCTAssertEqual(login, ["password": "secret"])
     }
 
+    func testJournalResponsesAndSessionTokensStayOutOfTheURLCache() async throws {
+        // PortOS sends an ETag and no Cache-Control, which URLCache stores.
+        let source = try await LocalHTTPFixture.start { request in
+            request.path == "/api/auth/login" ? .session : .init(
+                status: 200,
+                headers: ["Content-Type": "application/json", "ETag": "W/\"fixture\""],
+                body: #"{"date":"2026-10-24","entry":"private journal"}"#
+            )
+        }
+        defer { source.stop() }
+        let control = URLRequest(url: source.baseURL.appendingPathComponent("control"))
+        _ = try await OriginBoundTransport(session: .shared).data(for: control)
+        _ = try await PortOSAPIClient().dailyLogDay("2026-10-24", baseURL: source.baseURL, password: "secret")
+        defer { URLCache.shared.removeCachedResponse(for: control) }
+
+        // The cache stores asynchronously. The control proves this response is cacheable.
+        for _ in 0..<200 where URLCache.shared.cachedResponse(for: control) == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(URLCache.shared.cachedResponse(for: control))
+        let journal = URLRequest(url: source.baseURL.appendingPathComponent("api/brain/daily-log/2026-10-24"))
+        XCTAssertNil(URLCache.shared.cachedResponse(for: journal))
+    }
+
     func testCancellationDoesNotDisableOriginBoundRetry() async throws {
         let received = expectation(description: "Initial request received")
         let target = try await LocalHTTPFixture.start { _ in .json(#"{"id":"wrong","status":"pending"}"#) }
