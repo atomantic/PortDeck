@@ -10,7 +10,10 @@ final class FleetRemovalTests: XCTestCase {
 
         XCTAssertEqual(fixture.events.values, ["cloud", "credential", "save"])
         XCTAssertTrue(try fixture.rows().isEmpty)
-        XCTAssertTrue(try XCTUnwrap(fixture.cloud.profiles.first).isDeleted)
+        let record = try XCTUnwrap(fixture.cloud.profiles.first)
+        XCTAssertTrue(record.isDeleted)
+        let stored = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        XCTAssertFalse(stored.lowercased().contains("fixture"), "The record must not keep the address or names")
         XCTAssertNil(fixture.credentials.value)
         XCTAssertNil(fixture.state.selectedInstanceID)
         _ = try await fixture.state.synchronizeFleet(modelContext: fixture.context)
@@ -80,6 +83,28 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertNil(fixture.state.postPracticeReminder.configuration)
         XCTAssertTrue(try fixture.rows().isEmpty)
         XCTAssertNil(fixture.state.selectedInstanceID)
+    }
+
+    func testRemovalErasesOnlyThatProfilesUnsentPractice() async throws {
+        let fixture = try Fixture(sync: false)
+        let other = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: fixture.instance))
+        other.localID = UUID()
+        fixture.context.insert(other)
+        try fixture.context.save()
+        for route in [fixture.instance.route, other.route] {
+            var session = PostPracticeSession(
+                route: route, profileName: "Fixture",
+                drill: .init(type: "multiplication", config: nil, questions: [.init(prompt: "2 x 3", expected: 6)])
+            )
+            session.record(answer: 6)
+            let run = try XCTUnwrap(PendingPostPractice(session: session))
+            XCTAssertTrue(fixture.state.postPracticeRuns.stage(run, for: route))
+        }
+
+        try await fixture.remove()
+
+        XCTAssertEqual(Array(fixture.state.postPracticeRuns.pending.keys), [other.localID])
+        XCTAssertEqual(Array(PostPracticeRunStore(defaults: fixture.defaults).pending.keys), [other.localID])
     }
 
     func testLocalOnlyRemovalDoesNotReadOrWriteCloud() async throws {
