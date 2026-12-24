@@ -63,7 +63,8 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
 
     func removePassword(for instanceID: UUID) throws {
         if iCloudEnabled() {
-            try removeBothCopies(for: instanceID)
+            try deletePassword(for: instanceID, synchronizable: false)
+            try deletePassword(for: instanceID, synchronizable: true)
         } else {
             // Opted-in devices keep, or may later add, an iCloud copy. An empty
             // device item stops this one from using it, possibly for another host.
@@ -82,8 +83,12 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
                 ?? readPassword(for: instanceID, synchronizable: toICloud)
             guard let password else { continue }
             if password.isEmpty {
-                // Rejoining sync also carries a removal made while opted out.
-                if toICloud { try removeBothCopies(for: instanceID) }
+                // Rejoining sync carries a removal made while opted out. The marker
+                // goes last so a failure cannot expose the iCloud copy again.
+                if toICloud {
+                    try deletePassword(for: instanceID, synchronizable: true)
+                    try deletePassword(for: instanceID, synchronizable: false)
+                }
                 continue
             }
             try writePassword(password, for: instanceID, synchronizable: toICloud)
@@ -119,12 +124,6 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
             : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let addStatus = keychain.add(insert)
         guard addStatus == errSecSuccess else { throw CredentialStoreError.keychain(addStatus) }
-    }
-
-    /// Clears iCloud first so a failure cannot expose its copy again.
-    private func removeBothCopies(for instanceID: UUID) throws {
-        try deletePassword(for: instanceID, synchronizable: true)
-        try deletePassword(for: instanceID, synchronizable: false)
     }
 
     private func deletePassword(for instanceID: UUID, synchronizable: Bool) throws {

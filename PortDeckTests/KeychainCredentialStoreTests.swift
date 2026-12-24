@@ -167,6 +167,9 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertEqual(try store.password(for: replaced), "new password")
 
         // Rejoining uploads this device's winning profile, including its lack of a password.
+        client.failures = [.init(operation: .delete, status: errSecAuthFailed, synchronizable: true)]
+        assertStatus(errSecAuthFailed) { try store.migratePasswords(for: [rejoined], toICloud: true) }
+        XCTAssertNil(try store.password(for: rejoined))
         try store.migratePasswords(for: [rejoined, addedLater], toICloud: true)
         for id in [rejoined, addedLater] {
             XCTAssertNil(client.attributes(service: service, account: id.uuidString, synchronizable: true))
@@ -192,6 +195,17 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertNil(try store.password(for: id))
         client.failures = [.init(operation: .delete, status: errSecAuthFailed)]
         assertStatus(errSecAuthFailed) { try store.removePassword(for: id) }
+    }
+
+    func testFailedDeviceDeletionDuringSyncedRemovalKeepsTheSharedICloudCopy() throws {
+        let client = InMemoryKeychainItemClient()
+        let store = makeStore(client, enabled: true)
+        let id = UUID()
+        seed(client, id, "local", sync: false)
+        seed(client, id, "cloud", sync: true)
+        client.failures = [.init(operation: .delete, status: errSecAuthFailed, synchronizable: false)]
+        assertStatus(errSecAuthFailed) { try store.removePassword(for: id) }
+        XCTAssertEqual(try store.password(for: id), "cloud")
     }
 
     func testNativeDeviceOnlyRoundTripUsesUniqueServiceAndCleansUpItsOwnItems() throws {
