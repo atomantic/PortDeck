@@ -592,11 +592,11 @@ final class OriginBoundTransportTests: XCTestCase {
             )
         }
         defer { source.stop() }
-        func cached(_ date: String) -> CachedURLResponse? {
-            let url = source.baseURL.appendingPathComponent("api/brain/daily-log/\(date)")
-            return URLCache.shared.cachedResponse(for: URLRequest(url: url))
+        func day(_ date: String) -> URLRequest {
+            URLRequest(url: source.baseURL.appendingPathComponent("api/brain/daily-log/\(date)"))
         }
-        defer { URLCache.shared.removeAllCachedResponses() }
+        func cached(_ date: String) -> CachedURLResponse? { URLCache.shared.cachedResponse(for: day(date)) }
+        defer { URLCache.shared.removeCachedResponse(for: day("2026-10-25")) }
 
         // No cache on the session covers every request it sends, including login.
         XCTAssertNil(OriginBoundTransport().session.configuration.urlCache)
