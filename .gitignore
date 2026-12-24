@@ -50,7 +50,7 @@ screenshots/
 # Reproducible, locally built Go mobile bridge (sources and lockfile are tracked).
 Vendor/PortDeckTailcat.xcframework/
 
-# Isolated deployment Python dependencies
+# Left over from the retired deployment virtualenv; keeps deploy.sh's clean-tree check passing
 .venv-deploy/
 .venv-deploy.lock
 .venv-deploy-backup.*/

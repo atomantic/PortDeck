@@ -138,19 +138,13 @@ Run the screenshot publishing regression tests without simulators or Apple crede
 
 `./deploy.sh` performs the MortalLoom-standard local TestFlight workflow. It requires a clean working tree and the App Store Connect credentials in `.env`, runs tests unless `--skip-tests` is supplied, increments the build with rollback on failure, makes a signed App Store archive, uploads through `altool --upload-package`, and commits, rebases, and pushes the successful build-number bump.
 
-Deployment creates an ignored `.venv-deploy` environment on first use and installs
-`requirements-deploy.txt` there (Python 3.11–3.15 with `venv` and access to PyPI required;
-3.13 is recommended and pinned in CI). The bootstrap launcher itself works with
-macOS system Python 3.9. It discovers an installed compatible interpreter, preferring
-3.13 (including the standard Homebrew location), or uses the executable specified by
-`PORTDECK_DEPLOY_PYTHON`. Install Python separately if none is available; the bootstrap
-never installs a system interpreter or global packages. A compatible environment
-with the exact Pillow pin is reused offline. An older or incompatible project venv
-is replaced at its final path, retaining the previous environment until verification
-succeeds and restoring it if installation fails. Concurrent bootstrap attempts fail
-clearly rather than changing the same environment together.
-Run the icon preflight regression with `./scripts/bootstrap_deploy_python.sh` followed by
-`.venv-deploy/bin/python3 -m unittest discover -s scripts -p 'test_prepare_app_icons.py'`.
+The deployment scripts need only `python3` (3.9 or newer, including the macOS system
+Python) and its standard library; there is nothing to install. Before building,
+`deploy.sh` stops if an app icon has an alpha channel, which App Store Connect rejects.
+CI runs the same check on every pull request. Re-export a rejected icon without
+transparency. Run the script tests with
+`python3 -m unittest discover -s scripts -p 'test_*.py'`. An existing `.venv-deploy`
+directory is no longer used and can be deleted.
 
 Merges/pushes to `main` (also `testflight` and `release/**`) run CI first, then
 a serialized TestFlight deployment using the existing repository secrets. Before creating signing material or building the native transport, deployment checks the explicit release export metadata. A non-exempt declaration without a resolved Apple-issued code fails visibly with operator action in issue #33; this presence check does not determine legal classification or Apple approval. The

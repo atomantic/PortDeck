@@ -34,10 +34,8 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Verify deployment Python bootstrap and icon preparation
-        run: |
-          ./scripts/bootstrap_deploy_python.sh
-          .venv-deploy/bin/python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Test deployment scripts and app icon opacity
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -129,12 +127,10 @@ jobs:
           printf '%s\n' "$APPSTORE_API_PRIVATE_KEY" > "$APPSTORE_API_PRIVATE_KEY_PATH"
           echo "APPSTORE_API_PRIVATE_KEY_PATH=$APPSTORE_API_PRIVATE_KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Prepare deployment dependencies, icons and unique build number
+      - name: Allocate unique build number
         id: build
         run: |
           set -euo pipefail
-          ./scripts/bootstrap_deploy_python.sh
-          .venv-deploy/bin/python3 scripts/prepare_app_icons.py PortDeck/Assets.xcassets/AppIcon.appiconset
           CURRENT_BUILD=$(awk '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml)
           BUILD_NUMBER=$(python3 scripts/testflight_build.py next "$CURRENT_BUILD")
           sed -i '' "s/CURRENT_PROJECT_VERSION: $CURRENT_BUILD/CURRENT_PROJECT_VERSION: $BUILD_NUMBER/" project.yml
