@@ -16,7 +16,7 @@ struct OriginBoundTransport: HTTPTransport {
         return URLSession(configuration: configuration)
     }()
 
-    private let session: URLSession
+    let session: URLSession
 
     init(session: URLSession? = nil) {
         self.session = session ?? Self.uncached

@@ -591,8 +591,9 @@ final class OriginBoundTransportTests: XCTestCase {
         }
         defer { source.stop() }
         let control = URLRequest(url: source.baseURL.appendingPathComponent("control"))
-        _ = try await OriginBoundTransport(session: .shared).data(for: control)
+        XCTAssertNil(OriginBoundTransport().session.configuration.urlCache)
         _ = try await PortOSAPIClient().dailyLogDay("2026-10-24", baseURL: source.baseURL, password: "secret")
+        _ = try await OriginBoundTransport(session: .shared).data(for: control)
         defer { URLCache.shared.removeCachedResponse(for: control) }
 
         // The cache stores asynchronously. The control proves this response is cacheable.
