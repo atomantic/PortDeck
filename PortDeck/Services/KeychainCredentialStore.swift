@@ -44,12 +44,11 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     func password(for instanceID: UUID) throws -> String? {
-        if iCloudEnabled() {
-            return try readPassword(for: instanceID, synchronizable: true)
-                ?? readPassword(for: instanceID, synchronizable: false)
-        }
-        return try readPassword(for: instanceID, synchronizable: false)
-            ?? readPassword(for: instanceID, synchronizable: true)
+        let preferred = iCloudEnabled()
+        let password = try readPassword(for: instanceID, synchronizable: preferred)
+            ?? readPassword(for: instanceID, synchronizable: !preferred)
+        // An empty device item records a removal; see removePassword.
+        return password?.isEmpty == true ? nil : password
     }
 
     func setPassword(_ password: String, for instanceID: UUID) throws {
@@ -63,8 +62,14 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     func removePassword(for instanceID: UUID) throws {
-        try deletePassword(for: instanceID, synchronizable: false)
-        if iCloudEnabled() { try deletePassword(for: instanceID, synchronizable: true) }
+        if iCloudEnabled() {
+            try deletePassword(for: instanceID, synchronizable: false)
+            try deletePassword(for: instanceID, synchronizable: true)
+        } else {
+            // Opted-in devices keep, or may later add, an iCloud copy. An empty
+            // device item stops this one from using it, possibly for another host.
+            try writePassword("", for: instanceID, synchronizable: false)
+        }
     }
 
     func discardDeviceFallback(for instanceID: UUID) throws {
@@ -77,6 +82,15 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
             let password = try readPassword(for: instanceID, synchronizable: sourceIsICloud)
                 ?? readPassword(for: instanceID, synchronizable: toICloud)
             guard let password else { continue }
+            if password.isEmpty {
+                // Rejoining sync carries a removal made while opted out. The marker
+                // goes last so a failure cannot expose the iCloud copy again.
+                if toICloud {
+                    try deletePassword(for: instanceID, synchronizable: true)
+                    try deletePassword(for: instanceID, synchronizable: false)
+                }
+                continue
+            }
             try writePassword(password, for: instanceID, synchronizable: toICloud)
             if toICloud { try deletePassword(for: instanceID, synchronizable: false) }
         }
