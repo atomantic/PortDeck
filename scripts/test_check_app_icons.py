@@ -8,17 +8,20 @@ from pathlib import Path
 from check_app_icons import icon_problems
 
 APP_ICONS = Path(__file__).resolve().parents[1] / "PortDeck/Assets.xcassets/AppIcon.appiconset"
-RGB, PALETTE, GRAY_ALPHA, RGBA = 2, 3, 4, 6
+GRAY, RGB, PALETTE, GRAY_ALPHA, RGBA = 0, 2, 3, 4, 6
+CHANNELS = {GRAY: 1, RGB: 3, PALETTE: 1, GRAY_ALPHA: 2, RGBA: 4}
 
 
-def png(color_type, pixel, *extra_chunks, image_data=None, size=1, interlace=0):
+def png(color_type, *extra_chunks, size=1024, depth=8, interlace=0, pixels=None, image_data=None):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    if pixels is None:
+        pixels = bytes(size * (1 + size * CHANNELS[color_type] * depth // 8))
     return b"".join([
         b"\x89PNG\r\n\x1a\n",
-        chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, color_type, 0, 0, interlace)),
+        chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, depth, color_type, 0, 0, interlace)),
         *(chunk(kind, data) for kind, data in extra_chunks),
-        chunk(b"IDAT", image_data or zlib.compress(b"\0" + pixel)),
+        chunk(b"IDAT", image_data or zlib.compress(pixels)),
         chunk(b"IEND", b""),
     ])
 
@@ -33,24 +36,26 @@ class CheckIconsTests(unittest.TestCase):
         self.assertEqual(icon_problems(APP_ICONS), {})
 
     def test_each_unusable_catalog_icon_is_reported_with_its_reason(self):
-        palette = (b"PLTE", bytes([1, 2, 3]))
-        opaque = png(RGB, bytes([1, 2, 3]))
-        transparent = png(RGBA, bytes([255, 0, 0, 128]))
+        opaque = png(RGB)
+        transparent = png(RGBA)
+        rows = 1024 * (1 + 1024 * 3)
+        shape = "not a 1024x1024 RGB image without interlacing"
         icons = {
             "opaque.png": (opaque, None),
-            "opaque-palette.png": (png(PALETTE, b"\0", palette), None),
-            # A 2x2 Adam7 image: one pixel, then one pixel, then a row of two.
-            "opaque-interlaced.png": (
-                png(RGB, bytes(3) + b"\0" + bytes(3) + b"\0" + bytes(6), size=2, interlace=1), None),
+            "opaque-16-bit.png": (png(RGB, depth=16), None),
             "alpha.PNG": (transparent, "has transparency"),
             "alpha\n  hasAlpha: no\n.png": (transparent, "has transparency"),
-            "alpha-gray.png": (png(GRAY_ALPHA, b"\1\x80"), "has transparency"),
-            "alpha-palette.png": (png(PALETTE, b"\0", palette, (b"tRNS", b"\x80")), "has transparency"),
+            "alpha-gray.png": (png(GRAY_ALPHA), "has transparency"),
+            "alpha-color-key.png": (png(RGB, (b"tRNS", bytes(6))), "has transparency"),
+            "small.png": (png(RGB, size=512), shape),
+            "gray.png": (png(GRAY), shape),
+            "palette.png": (png(PALETTE), shape),
+            "interlaced.png": (png(RGB, interlace=1), shape),
             "jpeg.png": (b"\xff\xd8\xff\xe0 JFIF", "not a PNG file"),
-            "bad-pixels.png": (png(RGB, b"", image_data=b"not compressed pixels"), "corrupt image data"),
-            "short-row.png": (png(RGB, b""), "corrupt image data"),
-            "missing-row.png": (png(RGB, bytes(6), size=2), "corrupt image data"),
-            "bad-filter.png": (png(RGB, b"", image_data=zlib.compress(b"\5" + bytes(3))), "corrupt image data"),
+            "bad-pixels.png": (png(RGB, image_data=b"not compressed pixels"), "corrupt image data"),
+            "short.png": (png(RGB, pixels=bytes(rows - 1)), "corrupt image data"),
+            "oversized.png": (png(RGB, pixels=bytes(rows * 4)), "corrupt image data"),
+            "bad-filter.png": (png(RGB, pixels=b"\5" + bytes(rows - 1)), "corrupt image data"),
             "bad-checksum.png": (opaque.replace(b"IDAT", b"IDAt"), "corrupt image data"),
             "truncated.png": (opaque[:-12], "corrupt image data"),
             "missing.png": (None, "No such file or directory"),

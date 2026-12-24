@@ -1,35 +1,18 @@
-"""Reject App Store icons that carry an alpha channel or are not intact PNG files."""
+"""Reject App Store icons that are not intact, opaque 1024x1024 RGB PNG files."""
 import json
 import struct
 import sys
 import zlib
 from pathlib import Path
 
-SAMPLES_PER_PIXEL = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+SIZE = 1024
+RGB = 2
 ALPHA_COLOR_TYPES = (4, 6)
-# Column offset, row offset, column step and row step of each pass.
-PLAIN = [(0, 0, 1, 1)]
-ADAM7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
-
-
-def complete_scanlines(header, pixels):
-    """Check that the decompressed data holds exactly the rows the header promises."""
-    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", header)
-    offset = 0
-    for x, y, dx, dy in (ADAM7 if interlace else PLAIN):
-        columns, rows = (width - x + dx - 1) // dx, (height - y + dy - 1) // dy
-        if columns > 0 and rows > 0:
-            stride = 1 + (columns * depth * SAMPLES_PER_PIXEL[color_type] + 7) // 8
-            # Each row starts with its filter number, 0 to 4.
-            if any(row_filter > 4 for row_filter in pixels[offset:offset + rows * stride:stride]):
-                return False
-            offset += rows * stride
-    return 0 < offset == len(pixels)
 
 
 def png_problem(data):
-    """Return why this image cannot be an App Store icon, or None."""
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    """Return why this image cannot be the App Store icon, or None."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or data[12:16] != b"IHDR":
         return "not a PNG file"
     offset, chunks = 8, {}
     try:
@@ -40,13 +23,19 @@ def png_problem(data):
                 return "corrupt image data"
             chunks[kind] = chunks.get(kind, b"") + body
             offset += 12 + length
-        header = chunks[b"IHDR"]
-        if not complete_scanlines(header, zlib.decompress(chunks[b"IDAT"])):
+        width, height, depth, color_type, *other = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
+        if color_type in ALPHA_COLOR_TYPES or b"tRNS" in chunks:
+            return "has transparency"
+        if (width, height, color_type) != (SIZE, SIZE, RGB) or depth not in (8, 16) or any(other):
+            return "not a 1024x1024 RGB image without interlacing"
+        # Every row is a filter number from 0 to 4 followed by its pixels.
+        row = 1 + SIZE * 3 * depth // 8
+        inflater = zlib.decompressobj()
+        pixels = inflater.decompress(chunks[b"IDAT"], SIZE * row + 1)
+        if not inflater.eof or len(pixels) != SIZE * row or max(pixels[::row]) > 4:
             return "corrupt image data"
     except (struct.error, zlib.error, KeyError):
         return "corrupt image data"
-    if header[9] in ALPHA_COLOR_TYPES or b"tRNS" in chunks:
-        return "has transparency"
     return None
 
 
@@ -69,6 +58,6 @@ def icon_problems(directory):
 if __name__ == "__main__":
     found = icon_problems(sys.argv[1])
     if found:
-        sys.exit("App Store icons must be PNGs without transparency. Re-export:\n"
+        sys.exit("App Store icons must be opaque 1024x1024 RGB PNGs. Re-export:\n"
                  + "\n".join(f"  {name!r}: {problem}" for name, problem in found.items()))
     print("App Store icons are opaque")
