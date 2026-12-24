@@ -36,9 +36,7 @@ if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
     exit 1
 fi
 
-# Bootstrap only project-local Python dependencies; never install into the host Python.
-DEPLOY_PYTHON="$(./scripts/bootstrap_deploy_python.sh)"
-"$DEPLOY_PYTHON" scripts/prepare_app_icons.py PortDeck/Assets.xcassets/AppIcon.appiconset
+python3 scripts/check_app_icons.py PortDeck/Assets.xcassets/AppIcon.appiconset
 
 mkdir -p ~/.private_keys
 KEY_FILENAME="AuthKey_${APPSTORE_API_KEY_ID}.p8"
@@ -110,7 +108,7 @@ echo "$MSG"
 # Auto-increment build # with rollback on failure.
 CURRENT_BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION:' project.yml | awk '{print $2}')
 # Hosted releases do not commit their build number; consult Apple before a local upload too.
-NEW_BUILD=$(APPSTORE_API_PRIVATE_KEY_PATH="$KEY_PATH" "$DEPLOY_PYTHON" scripts/testflight_build.py next "$CURRENT_BUILD")
+NEW_BUILD=$(APPSTORE_API_PRIVATE_KEY_PATH="$KEY_PATH" python3 scripts/testflight_build.py next "$CURRENT_BUILD")
 echo "📦 Build number: $CURRENT_BUILD → $NEW_BUILD"
 
 ORIG_PROJECT_YML=$(mktemp)
@@ -389,7 +387,7 @@ fi
 echo "✅ Build $NEW_BUILD submitted to TestFlight."
 echo "🔗 https://appstoreconnect.apple.com/teams/69a6de6e-c0f9-47e3-e053-5b8c7c11a4d1/apps/6792223291/testflight"
 
-git add project.yml "$PROJECT/project.pbxproj" PortDeck/Assets.xcassets/AppIcon.appiconset
+git add project.yml "$PROJECT/project.pbxproj"
 # This local workflow already uploaded; its bookkeeping push must not upload again.
 git commit -m "build: bump to build $NEW_BUILD [skip ci]"
 DEPLOY_SUCCESS=true
