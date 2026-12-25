@@ -44,6 +44,10 @@ if [ "$#" -eq 2 ]; then
   case "$UPLOAD_LOG" in
     -*) UPLOAD_LOG="./$UPLOAD_LOG" ;;
   esac
+  if [ "$UPLOAD_LOG" -ef "$PACKAGE_PATH" ]; then
+    echo "❌ Upload log path must not point to the package file: $UPLOAD_LOG" >&2
+    exit 1
+  fi
   if ! : > "$UPLOAD_LOG"; then
     echo "❌ Cannot open upload log: $UPLOAD_LOG" >&2
     exit 1

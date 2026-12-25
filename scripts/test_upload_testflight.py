@@ -151,3 +151,22 @@ class UploadTestFlightTests(unittest.TestCase):
             self.assertTrue(dash_log.is_file())
             self.assertIn("UPLOAD SUCCEEDED", dash_log.read_text())
 
+    def test_log_path_pointing_to_package_fails_without_truncating_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "PortDeck.ipa"
+            package.write_bytes(b"intact-ipa-payload")
+            symlink_log = root / "alias.log"
+            symlink_log.symlink_to(package)
+
+            for candidate in (package, symlink_log):
+                with self.subTest(candidate=candidate.name):
+                    result, recorded_args, _ = self.run_upload(
+                        "exit 0",
+                        create_package=False,
+                        extra_args=[str(package), str(candidate)],
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIsNone(recorded_args)
+                    self.assertEqual(package.read_bytes(), b"intact-ipa-payload")
+
