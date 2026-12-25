@@ -99,3 +99,28 @@ class UploadTestFlightTests(unittest.TestCase):
         result, recorded_args, _ = self.run_upload("exit 0", extra_args=[])
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(recorded_args)
+
+    def test_persistent_log_path_is_retained_and_unwritable_log_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "PortDeck.ipa"
+            package.write_bytes(b"stub-ipa")
+            log_path = root / "ios_upload.log"
+
+            result, _, _ = self.run_upload(
+                'echo "UPLOAD SUCCEEDED with no errors."\nexit 0',
+                create_package=False,
+                extra_args=[str(package), str(log_path)],
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            self.assertTrue(log_path.is_file())
+            self.assertIn("UPLOAD SUCCEEDED", log_path.read_text())
+
+            unwritable_log = root / "missing-dir" / "ios_upload.log"
+            result, _, _ = self.run_upload(
+                'echo "UPLOAD SUCCEEDED with no errors."\nexit 0',
+                create_package=False,
+                extra_args=[str(package), str(unwritable_log)],
+            )
+            self.assertNotEqual(result.returncode, 0)
+

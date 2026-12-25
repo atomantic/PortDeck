@@ -250,7 +250,7 @@ if $BUILD_IOS; then
 
     inter_upload_delay
     echo "🚀 Uploading iOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$IPA_PATH"
+    ./scripts/upload_testflight.sh "$IPA_PATH" "$BUILD_DIR/ios_upload.log"
     echo "✅ iOS upload complete!"
     UPLOADED_ONE=true
 fi
@@ -294,7 +294,7 @@ if $BUILD_MACOS; then
 
     inter_upload_delay
     echo "🚀 Uploading macOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$PKG_PATH"
+    ./scripts/upload_testflight.sh "$PKG_PATH" "$BUILD_DIR/macos_upload.log"
     echo "✅ macOS upload complete!"
     UPLOADED_ONE=true
 fi
@@ -338,7 +338,7 @@ if $BUILD_WATCH; then
 
     inter_upload_delay
     echo "🚀 Uploading watchOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$WATCH_IPA"
+    ./scripts/upload_testflight.sh "$WATCH_IPA" "$BUILD_DIR/watch_upload.log"
     echo "✅ watchOS upload complete!"
     UPLOADED_ONE=true
 fi
