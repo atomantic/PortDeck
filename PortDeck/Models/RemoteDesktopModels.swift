@@ -11,7 +11,7 @@ struct RemoteDesktopStatus: Decodable, Equatable, Sendable {
     var tailcatIngressSupported: Bool? = nil
 
     func canOpen(usingTailcat: Bool) -> Bool {
-        available && (!usingTailcat || tailcatIngressSupported == true)
+        supported && available && (!usingTailcat || tailcatIngressSupported == true)
     }
 }
 struct RemoteDesktopSession: Decodable, Equatable, Sendable {

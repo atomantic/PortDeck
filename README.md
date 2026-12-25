@@ -40,7 +40,7 @@ The app and its Share extension use a dedicated Keychain access group for pendin
 ## Test against a native PortOS instance
 
 1. Make sure the iPhone and the PortOS machine are signed into the same Tailscale network.
-2. Start or restart PortOS so the companion API changes from issue [#2678](https://github.com/atomantic/PortOS/issues/2678) are active.
+2. Start or restart PortOS so the companion API described in [`docs/COMPANION_APP_API.md`](https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md) is active.
 3. Confirm the endpoint from another tailnet device:
 
    ```bash
@@ -128,11 +128,10 @@ Run the screenshot publishing regression tests without simulators or Apple crede
 
 ## Deferred server-dependent layers
 
-- MeatSpace POST recommendations, sessions, training prompts, and progress views
+- Full MeatSpace POST modules: configuration, recommendations, non-multiplication training and testing sessions, and stats beyond the practice-entry count. Multiplication drills, the 30-day count, and local reminders already work (see [What works now](#what-works-now)).
+- Server push notifications for POST reminders. Local reminders already work.
 - Cross-instance POST progress reconciliation through the planned iCloud JSON import contract
-- Push/reminder plumbing for POST training
 - Direct audio upload once PortOS exposes a companion audio-ingest contract
-- A future per-device PortOS token if the current single-password posture proves insufficient
 
 ## Deployment
 

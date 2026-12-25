@@ -10,7 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).parent))
 import update_app_store_listing as listing  # noqa: E402
 
@@ -161,6 +163,128 @@ class UploadScreenshotSetsTests(unittest.TestCase):
         ]
         self.assertEqual(checksum_patches, expected_checksums)
         self.assertEqual(sum(method == "PATCH" for method, _, _ in client.calls), 4)
+
+
+class MarketingVersionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.project = Path(self.temp.name) / "project.yml"
+        patcher = mock.patch.object(listing, "PROJECT_FILE", self.project)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write_project(self, *setting_lines: str) -> None:
+        body = "".join(f"    {line}\n" for line in setting_lines)
+        self.project.write_text(f"name: PortDeck\nsettings:\n  base:\n{body}    CURRENT_PROJECT_VERSION: 3\n")
+
+    def test_reads_unquoted_quoted_and_trailing_comment_values(self) -> None:
+        cases = {
+            "MARKETING_VERSION: 4.5.6": "4.5.6",
+            'MARKETING_VERSION: "4.5.6"': "4.5.6",
+            "MARKETING_VERSION: '4.5.6'": "4.5.6",
+            'MARKETING_VERSION: "4.5.6"  # shipped build': "4.5.6",
+            "MARKETING_VERSION: 4.5.6 # shipped build": "4.5.6",
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.write_project(line)
+                self.assertEqual(listing.read_marketing_version(), expected)
+
+    def test_missing_malformed_or_duplicate_values_are_rejected(self) -> None:
+        cases = {
+            "no key": (),
+            "empty value": ("MARKETING_VERSION:",),
+            "null value": ("MARKETING_VERSION: ~",),
+            "variable": ("MARKETING_VERSION: $(VERSION)",),
+            "padded quoted value": ('MARKETING_VERSION: " 1.2.3 "',),
+            "hash without space": ("MARKETING_VERSION: 9.8.7#draft",),
+            "duplicate": ('MARKETING_VERSION: "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
+            "quoted key duplicate": ('"MARKETING_VERSION": "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
+            "valid then malformed duplicate": ('MARKETING_VERSION: "1.1.0"', "MARKETING_VERSION: ~"),
+        }
+        for name, lines in cases.items():
+            with self.subTest(case=name):
+                self.write_project(*lines)
+                with self.assertRaisesRegex(RuntimeError, "exactly one MARKETING_VERSION.*pass --version"):
+                    listing.read_marketing_version()
+
+    def test_missing_file_is_a_clear_error(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "Project file not found"):
+            listing.read_marketing_version()
+
+
+class RepositoryProjectTests(unittest.TestCase):
+    def test_default_path_is_repository_project_yml(self) -> None:
+        self.assertEqual(listing.PROJECT_FILE, ROOT / "project.yml")
+        self.assertRegex(listing.read_marketing_version(), r"^\d+(\.\d+)*$")
+
+
+class MainVersionTests(unittest.TestCase):
+    """Drives main() with a fake client; every network step is stubbed."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = Path(self.temp.name) / "project.yml"
+        self.project.write_text('settings:\n  base:\n    MARKETING_VERSION: "9.8.7"\n')
+        self.client = FakeClient({})
+        self.patches = {
+            "PROJECT_FILE": mock.patch.object(listing, "PROJECT_FILE", self.project),
+            "load_env": mock.patch.object(listing, "load_env", return_value={
+                "APPSTORE_API_KEY_ID": "key", "APPSTORE_ISSUER_ID": "issuer",
+                "APPSTORE_API_PRIVATE_KEY_PATH": "/unused.p8",
+            }),
+            "sign_token": mock.patch.object(listing, "sign_token", return_value="token"),
+            "AppStoreConnect": mock.patch.object(listing, "AppStoreConnect", return_value=self.client),
+            "parse_metadata": mock.patch.object(listing, "parse_metadata", return_value={"review_notes": ""}),
+            "update_listing": mock.patch.object(listing, "update_listing"),
+            "find_app": mock.patch.object(listing, "find_app", return_value={"id": "app-1"}),
+            "find_app_info": mock.patch.object(listing, "find_app_info", return_value={"id": "info-1"}),
+            "find_app_info_localization": mock.patch.object(listing, "find_app_info_localization", return_value={"id": "infoloc-1"}),
+            "find_version": mock.patch.object(listing, "find_version", return_value={"id": "version-1"}),
+            "find_version_localization": mock.patch.object(listing, "find_version_localization", return_value={"id": "loc-1"}),
+        }
+        self.mocks = {name: patcher.start() for name, patcher in self.patches.items()}
+        for patcher in self.patches.values():
+            self.addCleanup(patcher.stop)
+        self.client.get = self.fake_get
+        self.addCleanup(self.temp.cleanup)
+
+    def fake_get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        self.client.calls.append(("GET", path, params))
+        if path == "/builds":
+            return {"data": [{"id": "build-20"}]}
+        raise AssertionError(f"Unexpected GET {path}")
+
+    def run_main(self, *args: str) -> str:
+        output = io.StringIO()
+        with mock.patch.object(sys, "argv", ["update_app_store_listing.py", *args]), \
+                contextlib.redirect_stdout(output):
+            result = listing.main()
+        self.assertEqual(result, 0)
+        return output.getvalue()
+
+    def test_default_uses_marketing_version_from_project(self) -> None:
+        output = self.run_main("--build-number", "20", "--skip-screenshots", "--skip-age-rating", "--skip-review-detail")
+        self.assertEqual(self.mocks["find_version"].call_args.args[2], "9.8.7")
+        self.assertIn("Selected build 20 for App Store version 9.8.7", output)
+        self.assertIn(("PATCH", "/appStoreVersions/version-1", {
+            "data": {"type": "appStoreVersions", "id": "version-1",
+                     "relationships": {"build": {"data": {"type": "builds", "id": "build-20"}}}}
+        }), self.client.calls)
+
+    def test_version_override_wins_and_does_not_read_project(self) -> None:
+        self.project.unlink()
+        output = self.run_main("--version", "2.3.4", "--build-number", "20", "--skip-screenshots",
+                               "--skip-age-rating", "--skip-review-detail")
+        self.assertEqual(self.mocks["find_version"].call_args.args[2], "2.3.4")
+        self.assertIn("Selected build 20 for App Store version 2.3.4", output)
+        self.assertNotIn("9.8.7", output)
+
+    def test_confirmation_line_is_printed_only_with_build_number(self) -> None:
+        output = self.run_main("--skip-screenshots", "--skip-age-rating", "--skip-review-detail")
+        self.assertNotIn("Selected build", output)
+        self.assertEqual(self.mocks["find_version"].call_args.args[2], "9.8.7")
 
 
 if __name__ == "__main__":

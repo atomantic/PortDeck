@@ -142,7 +142,7 @@ struct SettingsView: View {
                 }
 
                 Section("Project") {
-                    Link(destination: URL(string: "https://github.com/atomantic/PortOS/issues/2678")!) {
+                    Link(destination: URL(string: "https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md")!) {
                         Label("Companion API contract", systemImage: "doc.text")
                     }
                     Link(destination: URL(string: "https://github.com/atomantic/PortDeck")!) {
