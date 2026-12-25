@@ -86,7 +86,7 @@ def read_marketing_version() -> str:
     if len(keys) != 1 or len(values) != 1:
         raise RuntimeError(
             f"Expected exactly one MARKETING_VERSION dotted version in {PROJECT_FILE}, "
-            f"found {len(values)}; pass --version"
+            f"found {len(keys)} setting(s), {len(values)} valid; pass --version"
         )
     return values[0]
 
