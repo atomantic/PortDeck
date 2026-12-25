@@ -534,6 +534,29 @@ extension TailcatTransportTests {
         XCTAssertEqual(closes, [1, 1, 1, 1, 1])
     }
 
+    func testRetirementDeadlineClosesTheTunnelUnderAStalledLogout() async throws {
+        let tunnel = TailcatTestTunnel()
+        let (closed, didClose) = AsyncStream.makeStream(of: Void.self)
+        tunnel.onClose = { didClose.finish() }
+        let pool = TailcatTunnelPool(
+            store: KeychainTailcatConnectionStore(keychain: InMemoryKeychainItemClient(), makeIdentity: { "unit-private-key" }),
+            factory: TailcatTestFactory(tunnel: tunnel)
+        )
+        let pairing = TailcatConnection(address: "tcUNIT-placeholder", origin: "http://127.0.0.1:5565")
+        let retired = expectation(description: "Retirement finished")
+
+        // This logout ends only when its tunnel closes, like a response that never completes.
+        Task {
+            await pool.retire(UUID(), generation: 0, previous: pairing, deadline: .milliseconds(20)) {
+                for await _ in closed {}
+            }
+            retired.fulfill()
+        }
+        await fulfillment(of: [retired], timeout: 5)
+
+        XCTAssertGreaterThan(tunnel.closeCount, 0)
+    }
+
     /// A removable Tailcat profile with a session, recording logout and tunnel close.
     @MainActor
     private func revocationFixture() async throws -> (TailcatRemovalFixture, TailcatLogoutTransport) {

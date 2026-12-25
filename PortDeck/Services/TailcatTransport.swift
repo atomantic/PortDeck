@@ -141,10 +141,12 @@ actor TailcatTunnelPool {
 
     /// Runs `revoke` over a removed profile's tunnel, opening one from its captured
     /// pairing if necessary, then closes it. Nothing is saved or added to the pool,
-    /// so a re-paired profile gets its own tunnel, which this never closes.
+    /// so a re-paired profile gets its own tunnel, which this never closes. Request
+    /// timeouts only measure inactivity, so `deadline` closes the tunnel regardless,
+    /// which also fails a logout that is still running.
     func retire(
         _ profileID: UUID, generation: Int, previous: TailcatConnection?,
-        revoke: (@Sendable () async -> Void)?
+        deadline: Duration = .seconds(20), revoke: (@Sendable () async -> Void)?
     ) async {
         var tunnel: (any TailcatLocalTunnel)?
         // Take the removed pairing's tunnel before suspending. No other generation's.
@@ -158,12 +160,17 @@ actor TailcatTunnelPool {
         guard let tunnel else { return }
         defer { tunnel.close() }
         if let revoke {
+            let expiry = Task {
+                guard (try? await Task.sleep(for: deadline)) != nil else { return }
+                tunnel.close()
+            }
+            defer { expiry.cancel() }
             await Self.$retired.withValue((profileID, tunnel)) { await revoke() }
         }
     }
 
     /// Closes every pooled tunnel. One that `retire` holds is left to finish: closing it
-    /// would drop the logout, and it closes itself once that single request ends.
+    /// would drop the logout, and it closes itself when that request ends or its deadline passes.
     func disconnectAll() {
         for entry in tunnels.values { entry.1.close() }
         tunnels.removeAll()
@@ -174,6 +181,7 @@ actor TailcatTunnelPool {
         if let retired = Self.retired, retired.profileID == profileID {
             return try localRoute(url, through: retired.tunnel)
         }
+        // New pairings are saved on this actor, so none can appear between these reads.
         // Read before the pairing, so a removal in between leaves this tunnel retirable.
         let generation = generations.withLock { $0[profileID, default: 0] }
         guard let connection = try drafts[profileID] ?? store.connection(for: profileID) else {
