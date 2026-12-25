@@ -191,6 +191,9 @@ final class DictationController {
             errorMessage = "Microphone permission is required for dictation."
             return
         }
+        await waitUntilSceneActive(sessionID: id)
+        guard isSceneActive, sessionID == id, !Task.isCancelled else { return }
+
         guard backend.isRecognizerAvailable() else {
             errorMessage = "Speech recognition is not available right now."
             return
@@ -199,9 +202,6 @@ final class DictationController {
             errorMessage = "On-device dictation is not available for the current language. You can still type this capture."
             return
         }
-
-        await waitUntilSceneActive(sessionID: id)
-        guard isSceneActive, sessionID == id, !Task.isCancelled else { return }
 
         installAudioObservers(for: id)
         let startupBuffer = StartupEventBuffer()
