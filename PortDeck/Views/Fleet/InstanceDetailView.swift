@@ -16,6 +16,8 @@ struct InstanceDetailView: View {
     @State private var isRefreshing = false
     @State private var busyPeerID: String?
     @State private var message: String?
+    /// Kept apart from `message`, which refresh clears, so the warning stays visible after the sheet closes.
+    @State private var peerNotice: String?
     @State private var isRemoving = false
     @State private var removalError: String?
     @State private var removalFailureCount = 0
@@ -71,6 +73,7 @@ struct InstanceDetailView: View {
                             .id("fleetRemovalError")
                     }
                     if let message { InlineMessage(text: message, kind: .error) }
+                    if let peerNotice { InlineMessage(text: peerNotice, kind: .error) }
                     companionTools
                     connectionPanel
                     remoteDesktopPanel
@@ -108,7 +111,10 @@ struct InstanceDetailView: View {
             }
         }
         .sheet(isPresented: $showingAddPeer) {
-            AddFederationPeerView(instance: instance) { refreshID = UUID() }
+            AddFederationPeerView(instance: instance) { warning in
+                peerNotice = warning
+                refreshID = UUID()
+            }
         }
         .fullScreenCover(item: $remoteDesktopDestination) { destination in
             RemoteDesktopView(destination: destination)
