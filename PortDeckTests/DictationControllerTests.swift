@@ -50,9 +50,10 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
-    func testMediaServicesResetStopsRecordingAndBlocksLateTranscriptUpdates() {
+    func testMediaServicesResetStopsRecordingReplacesAudioEngineAndBlocksLateTranscriptUpdates() {
         let center = TrackingNotificationCenter()
         let controller = DictationController(notificationCenter: center)
+        let originalEngineID = ObjectIdentifier(controller.audioEngine)
         let sessionID = controller.activateRecordingSession()
 
         controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "initial words", isFinal: false, errorDescription: nil)
@@ -65,9 +66,31 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertFalse(controller.isRecording)
         XCTAssertFalse(controller.isStarting)
         XCTAssertEqual(center.activeObserverCount, 0)
+        XCTAssertNotEqual(ObjectIdentifier(controller.audioEngine), originalEngineID)
 
         controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late after reset", isFinal: false, errorDescription: nil)
         XCTAssertEqual(controller.transcript, "initial words")
+    }
+
+    func testStaleSessionInterruptionAndResetDoNotStopReplacementRecording() {
+        let center = TrackingNotificationCenter()
+        let controller = DictationController(notificationCenter: center)
+        let oldSessionID = controller.activateRecordingSession()
+        let replacementSessionID = controller.activateRecordingSession()
+        let replacementEngineID = ObjectIdentifier(controller.audioEngine)
+
+        controller.handleAudioInterruptionBegan(for: oldSessionID)
+        controller.handleMediaServicesReset(for: oldSessionID)
+
+        XCTAssertTrue(controller.isRecording)
+        XCTAssertEqual(center.activeObserverCount, 2)
+        XCTAssertEqual(ObjectIdentifier(controller.audioEngine), replacementEngineID)
+
+        controller.handleRecognitionUpdate(sessionID: replacementSessionID, spoken: "replacement", isFinal: false, errorDescription: nil)
+        XCTAssertEqual(controller.transcript, "replacement")
+
+        controller.stop()
+        XCTAssertEqual(center.activeObserverCount, 0)
     }
 
     func testDeinitRemovesAudioObserversWithoutRetainCycle() {

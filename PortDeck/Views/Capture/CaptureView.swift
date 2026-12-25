@@ -55,8 +55,11 @@ struct CaptureView: View {
             .onChange(of: captureSelection, initial: true) { _, selection in
                 composer.selection = selection
             }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { dictation.stop() }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                dictation.setSceneActive(phase == .active)
+                if phase == .background || (phase != .active && dictation.isRecording) {
+                    dictation.stop()
+                }
             }
             .onDisappear { dictation.stop() }
             .task {

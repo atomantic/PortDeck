@@ -8,7 +8,7 @@ import Speech
 final class DictationController {
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
-    private let audioEngine = AVAudioEngine()
+    @ObservationIgnored private(set) var audioEngine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: .current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -16,6 +16,7 @@ final class DictationController {
     private var hasInputTap = false
     private var sessionID: UUID?
     private var audioSessionActive = false
+    @ObservationIgnored private var isSceneActive = true
     var isStarting: Bool { sessionID != nil && !isRecording }
 
     private(set) var transcript: String?
@@ -62,12 +63,14 @@ final class DictationController {
             return
         }
 
+        guard isSceneActive, sessionID == id, !Task.isCancelled else { return }
+
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement)
             try session.setActive(true)
             audioSessionActive = true
-            installAudioObservers()
+            installAudioObservers(for: id)
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -128,12 +131,27 @@ final class DictationController {
         }
     }
 
+    func setSceneActive(_ active: Bool) {
+        isSceneActive = active
+    }
+
     @discardableResult
     func activateRecordingSession(initialText: String = "") -> UUID {
         let id = resetForNewSession(initialText: initialText)
-        installAudioObservers()
+        installAudioObservers(for: id)
         isRecording = true
         return id
+    }
+
+    func handleAudioInterruptionBegan(for id: UUID) {
+        guard sessionID == id else { return }
+        stop()
+    }
+
+    func handleMediaServicesReset(for id: UUID) {
+        guard sessionID == id else { return }
+        stop()
+        audioEngine = AVAudioEngine()
     }
 
     func handleRecognitionUpdate(sessionID id: UUID, spoken: String?, isFinal: Bool, errorDescription: String?) {
@@ -158,7 +176,7 @@ final class DictationController {
         return id
     }
 
-    private func installAudioObservers() {
+    private func installAudioObservers(for id: UUID) {
         removeAudioObservers()
         let interruptionObserver = notificationCenter.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -169,14 +187,18 @@ final class DictationController {
                   AVAudioSession.InterruptionType(rawValue: rawValue) == .began else {
                 return
             }
-            Self.runOnMainActor { self?.stop() }
+            Self.runOnMainActor {
+                self?.handleAudioInterruptionBegan(for: id)
+            }
         }
         let resetObserver = notificationCenter.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: nil,
             queue: nil
         ) { [weak self] _ in
-            Self.runOnMainActor { self?.stop() }
+            Self.runOnMainActor {
+                self?.handleMediaServicesReset(for: id)
+            }
         }
         audioObservers = [interruptionObserver, resetObserver]
     }
