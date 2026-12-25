@@ -28,6 +28,7 @@ MARKETING_VERSION_PATTERN = re.compile(
     r"""^[ \t]*MARKETING_VERSION:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s#]*))?[ \t]*(?:#.*)?$""",
     re.MULTILINE,
 )
+VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)*")
 SCREENSHOT_SPECS = {
     "APP_IPHONE_67": Path("screenshots/en/iphone_6.9"),
     "APP_IPAD_PRO_3GEN_129": Path("screenshots/en/ipad_13"),
@@ -76,12 +77,16 @@ def load_env(path: Path) -> dict[str, str]:
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
-    match = MARKETING_VERSION_PATTERN.search(PROJECT_FILE.read_text())
-    if not match:
+    matches = list(MARKETING_VERSION_PATTERN.finditer(PROJECT_FILE.read_text()))
+    if not matches:
         raise RuntimeError(f"MARKETING_VERSION not found in {PROJECT_FILE}")
-    version = next((group for group in match.groups() if group is not None), "").strip()
+    if len(matches) > 1:
+        raise RuntimeError(f"MARKETING_VERSION is set more than once in {PROJECT_FILE}; pass --version")
+    version = next((group for group in matches[0].groups() if group is not None), "").strip()
     if not version:
         raise RuntimeError(f"MARKETING_VERSION has no value in {PROJECT_FILE}")
+    if not VERSION_PATTERN.fullmatch(version):
+        raise RuntimeError(f"MARKETING_VERSION is not a dotted version number in {PROJECT_FILE}: {version}")
     return version
 
 

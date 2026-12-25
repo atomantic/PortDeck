@@ -199,6 +199,21 @@ class MarketingVersionTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "MARKETING_VERSION has no value"):
                     listing.read_marketing_version()
 
+    def test_non_version_values_are_rejected_locally(self) -> None:
+        for line in ("MARKETING_VERSION: ~", "MARKETING_VERSION: null", "MARKETING_VERSION: $(VERSION)"):
+            with self.subTest(line=line):
+                self.write_project(line)
+                with self.assertRaisesRegex(RuntimeError, "not a dotted version number"):
+                    listing.read_marketing_version()
+
+    def test_duplicate_setting_is_ambiguous(self) -> None:
+        self.project.write_text(
+            'targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n'
+            'settings:\n  base:\n    MARKETING_VERSION: "1.1.0"\n'
+        )
+        with self.assertRaisesRegex(RuntimeError, "set more than once"):
+            listing.read_marketing_version()
+
     def test_missing_key_is_a_clear_error(self) -> None:
         self.project.write_text("name: PortDeck\nsettings:\n  base:\n    CURRENT_PROJECT_VERSION: 3\n")
         with self.assertRaisesRegex(RuntimeError, "MARKETING_VERSION not found"):
