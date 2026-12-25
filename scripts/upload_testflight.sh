@@ -35,9 +35,11 @@ if [ -z "${APPSTORE_ISSUER_ID:-}" ]; then
   exit 1
 fi
 
-# altool exits 0 even when uploads fail — grep for definitive banners only.
+# altool exits 0 even when uploads fail — require an affirmative success banner
+# and reject definitive failure banners.
 # Do NOT grep plain "ERROR: " — altool emits normal retry events as ERRORs.
 FAIL_MARKERS='UPLOAD FAILED|Validation failed \(|ERROR ITMS-|product-errors'
+SUCCESS_MARKERS='UPLOAD SUCCEEDED|No errors uploading'
 
 if [ "$#" -eq 2 ]; then
   UPLOAD_LOG="$2"
@@ -81,12 +83,19 @@ if [ "$UPLOAD_STATUS" -ne 0 ] || [ "$TEE_STATUS" -ne 0 ]; then
   exit 1
 fi
 
-# grep exits 0 on match, 1 on no match, and >=2 on error; only 1 is a clean scan.
+# grep exits 0 on match, 1 on no match, and >=2 on error; only 1 is a clean fail scan.
 grep -qE "$FAIL_MARKERS" "$UPLOAD_LOG"
-GREP_STATUS=$?
+FAIL_GREP_STATUS=$?
+grep -qE "$SUCCESS_MARKERS" "$UPLOAD_LOG"
+SUCCESS_GREP_STATUS=$?
 set -e
 
-if [ "$GREP_STATUS" -ne 1 ]; then
+if [ "$FAIL_GREP_STATUS" -ne 1 ]; then
   echo "❌ TestFlight upload failed — see errors above" >&2
+  exit 1
+fi
+
+if [ "$SUCCESS_GREP_STATUS" -ne 0 ]; then
+  echo "❌ TestFlight upload did not confirm success — see output above" >&2
   exit 1
 fi

@@ -79,6 +79,22 @@ class UploadTestFlightTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("TestFlight upload failed", result.stderr)
 
+    def test_zero_exit_without_success_confirmation_fails_script(self):
+        cases = [
+            ("empty output", "exit 0"),
+            (
+                "retry messages only",
+                'echo "ERROR: transient network retry" >&2\n'
+                'echo "ERROR: Checksums do not match, retrying" >&2\n'
+                "exit 0",
+            ),
+        ]
+        for label, stub_body in cases:
+            with self.subTest(case=label):
+                result, _, _ = self.run_upload(stub_body)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("did not confirm success", result.stderr)
+
     def test_nonzero_xcrun_exit_fails_script(self):
         result, _, _ = self.run_upload('echo "altool crashed" >&2\nexit 1')
         self.assertNotEqual(result.returncode, 0)
