@@ -342,6 +342,8 @@ struct InstanceDetailView: View {
     private func refresh() async {
         guard let check = InstanceRefresh(instance) else { return }
         let id = refreshID
+        // Only warnings that existed when this request began can be pruned; one added mid-flight may be missing from its snapshot.
+        let noticePeerIDs = Set(peerNotices.keys)
         isRefreshing = true
         message = nil
         defer { if refreshID == id { isRefreshing = false } }
@@ -351,7 +353,7 @@ struct InstanceDetailView: View {
             topology = result.topology
             // Drop warnings for peers another client removed; a failed refresh keeps them.
             let livePeerIDs = Set(result.topology.peers.map(\.id))
-            peerNotices = peerNotices.filter { livePeerIDs.contains($0.key) }
+            peerNotices = peerNotices.filter { !noticePeerIDs.contains($0.key) || livePeerIDs.contains($0.key) }
             try modelContext.save()
             await refreshRemoteDesktop(check: check, password: result.password)
         } catch is CancellationError {
