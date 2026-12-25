@@ -170,3 +170,15 @@ class UploadTestFlightTests(unittest.TestCase):
                     self.assertIsNone(recorded_args)
                     self.assertEqual(package.read_bytes(), b"intact-ipa-payload")
 
+    def test_non_regular_log_path_like_dev_null_fails_before_xcrun(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "PortDeck.ipa"
+            package.write_bytes(b"stub-ipa")
+            result, recorded_args, _ = self.run_upload(
+                'echo "UPLOAD FAILED" >&2\nexit 0',
+                create_package=False,
+                extra_args=[str(package), "/dev/null"],
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIsNone(recorded_args)
+

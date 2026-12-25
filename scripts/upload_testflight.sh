@@ -48,6 +48,10 @@ if [ "$#" -eq 2 ]; then
     echo "❌ Upload log path must not point to the package file: $UPLOAD_LOG" >&2
     exit 1
   fi
+  if [ -e "$UPLOAD_LOG" ] && [ ! -f "$UPLOAD_LOG" ]; then
+    echo "❌ Upload log path must be a regular file: $UPLOAD_LOG" >&2
+    exit 1
+  fi
   if ! : > "$UPLOAD_LOG"; then
     echo "❌ Cannot open upload log: $UPLOAD_LOG" >&2
     exit 1
