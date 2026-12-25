@@ -2,7 +2,7 @@
 
 ## Status: Fleet foundation implemented
 
-PortDeck is the iOS companion for PortOS defined by [PortOS issue #2678](https://github.com/atomantic/PortOS/issues/2678). It is no longer a session-recorder product.
+PortDeck is the iOS companion for PortOS. Its integration contract is PortOS [`docs/COMPANION_APP_API.md`](https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md). It is no longer a session-recorder product.
 
 ## Completed: product identity and redesign
 

@@ -24,7 +24,7 @@ The server remains authoritative for federation, action definitions, Brain data,
 | Capture | Send text or device-transcribed speech to Brain or Daily Log | `/api/palette/action/*` + `/api/brain/daily-log/*` |
 | Brain Review | Resolve Brain inbox items that need review | `/api/brain/inbox*` |
 | Daily Log History | Browse dated journal entries and append to an existing day | `/api/brain/daily-log*` |
-| Share to Brain | Stage a shared link or text as a protected draft, then send it on confirmation | `/api/brain/capture` from the Share extension |
+| Share to Brain | Stage a shared link or text as a protected draft, then send it on confirmation | Keychain draft from the Share extension + `/api/brain/capture` from the app |
 | Tasks | Queue a user task on one profile, optionally pinned to one assignable federated runner | `/api/instances/assignable` + `/api/cos/tasks` |
 | Actions | Render and invoke the current palette-safe server capability set | `/api/palette/manifest` |
 | Settings | Control optional iCloud sync and explain transport, privacy, and project identity | Local preference + iCloud Keychain |
