@@ -18,16 +18,19 @@ extension FleetSyncStore {
 final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
     private let keychain: any KeychainItemClient
     private let service: String
+    private let accessGroup: String?
     private let legacyIndexAccount = "fleet-index-v1"
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
     init(
         service: String = "net.shadowpuppet.PortDeck.icloud-fleet",
-        keychain: any KeychainItemClient = SystemKeychainItemClient()
+        keychain: any KeychainItemClient = SystemKeychainItemClient(),
+        accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String
     ) {
         self.keychain = keychain
         self.service = service
+        self.accessGroup = accessGroup
         encoder.outputFormatting = .sortedKeys
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
@@ -36,7 +39,7 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
     func loadProfiles() throws -> [SyncedInstanceProfile] {
         // SecItemCopyMatching forbids returning all generic-password values
         // in one call. Enumerate account attributes, then read each item by key.
-        var query = serviceQuery
+        var query = try serviceQuery()
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         let (status, item) = keychain.copyMatching(query)
@@ -74,7 +77,7 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
     }
 
     private func read(account: String) throws -> Data? {
-        var query = profileQuery(account: account)
+        var query = try profileQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         let (status, item) = keychain.copyMatching(query)
@@ -124,14 +127,14 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
         guard legacyData != nil, unmigrated.isEmpty else { return }
 
         // Once every profile has its own item, the old all-fleet blob is redundant.
-        let legacyDeleteStatus = keychain.delete(profileQuery(account: legacyIndexAccount))
+        let legacyDeleteStatus = keychain.delete(try profileQuery(account: legacyIndexAccount))
         guard legacyDeleteStatus == errSecSuccess || legacyDeleteStatus == errSecItemNotFound else {
             throw CredentialStoreError.keychain(legacyDeleteStatus)
         }
     }
 
     private func save(_ data: Data, account: String) throws {
-        let query = profileQuery(account: account)
+        let query = try profileQuery(account: account)
         let updateStatus = keychain.update(query, attributes: [kSecValueData as String: data])
         if updateStatus == errSecSuccess { return }
         guard updateStatus == errSecItemNotFound else { throw CredentialStoreError.keychain(updateStatus) }
@@ -153,16 +156,20 @@ final class ICloudFleetSyncStore: FleetSyncStore, @unchecked Sendable {
         profilesByID[profile.localID] = profile
     }
 
-    private var serviceQuery: [String: Any] {
-        [
+    private func serviceQuery() throws -> [String: Any] {
+        guard let accessGroup, !accessGroup.isEmpty else {
+            throw CredentialStoreError.missingAccessGroup
+        }
+        return [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: accessGroup,
             kSecAttrService as String: service,
             kSecAttrSynchronizable as String: true
         ]
     }
 
-    private func profileQuery(account: String) -> [String: Any] {
-        var query = serviceQuery
+    private func profileQuery(account: String) throws -> [String: Any] {
+        var query = try serviceQuery()
         query[kSecAttrAccount as String] = account
         return query
     }

@@ -179,10 +179,11 @@ One-time operator setup:
 Apple Development certificates expire after one year. Rotate yearly: create a new
 CI certificate, export it, update both secrets, and revoke the old certificate.
 
-Hosted upload explicitly uses the same `altool` protocol as `deploy.sh`. The action
-uploads once; the following read-only step checks Apple processing. This avoids
-the action's optional Test Information/metadata-management preflight and does not
-change beta descriptions, feedback contacts, encryption answers, or tester groups.
+Hosted upload calls `scripts/upload_testflight.sh` directly via `xcrun altool`
+(the same script `deploy.sh` uses), so the App Store Connect private key never
+passes through a third-party action. It uploads once and the following read-only
+step checks Apple processing, without changing beta descriptions, feedback
+contacts, encryption answers, or tester groups.
 
 The manual workflow uses the same Apple-backed build-number allocator, so a local
 release after a hosted release cannot reuse the hosted build number even though

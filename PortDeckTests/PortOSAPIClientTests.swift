@@ -403,6 +403,35 @@ final class PortOSAPIClientTests: XCTestCase {
         XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer old")
     }
 
+    func testInterpolatedRouteMethodsRejectInvalidPathIDsWithoutSendingRequests() async throws {
+        let invalidIDs = ["list_/../../../cos/tasks", "..", "a/b", "id?x=1", "id#frag", "%2F"]
+        let transport = MockTransport(statusCode: 200, body: "{}")
+        let client = PortOSAPIClient(transport: transport)
+
+        for invalid in invalidIDs {
+            let calls: [() async throws -> Void] = [
+                { _ = try await client.invokeAction(id: invalid, arguments: [:], baseURL: self.baseURL, password: nil) },
+                { _ = try await client.appendDailyLog(text: "note", date: invalid, source: "ios", baseURL: self.baseURL, password: nil) },
+                { _ = try await client.probe(peerID: invalid, baseURL: self.baseURL, password: nil) },
+                { _ = try await client.updatePeer(peerID: invalid, enabled: true, baseURL: self.baseURL, password: nil) },
+                { _ = try await client.connect(peerID: invalid, baseURL: self.baseURL, password: nil) },
+                { _ = try await client.removePeer(peerID: invalid, baseURL: self.baseURL, password: nil) },
+                { _ = try await client.sync(peerID: invalid, baseURL: self.baseURL, password: nil) }
+            ]
+            for call in calls {
+                do {
+                    try await call()
+                    XCTFail("Expected invalidResponse for \(invalid)")
+                } catch {
+                    XCTAssertEqual(error as? PortOSAPIError, .invalidResponse)
+                }
+            }
+        }
+
+        let capturedRequest = await transport.capturedRequest
+        XCTAssertNil(capturedRequest)
+    }
+
     /// Answers login with session `token`; other requests get `reply(request, authorization)`.
     private func sessionTransport(
         token: String = "t",

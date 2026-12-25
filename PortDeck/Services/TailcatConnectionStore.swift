@@ -104,16 +104,19 @@ protocol TailcatConnectionStoring: Sendable {
 final class KeychainTailcatConnectionStore: TailcatConnectionStoring, @unchecked Sendable {
     private let keychain: any KeychainItemClient
     private let service: String
+    private let accessGroup: String?
     private let makeIdentity: @Sendable () -> String
     private let identityLock = NSLock()
 
     init(
         service: String = "net.shadowpuppet.PortDeck.tailcat",
         keychain: any KeychainItemClient = SystemKeychainItemClient(),
+        accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String,
         makeIdentity: @escaping @Sendable () -> String = { NativeTailcatFactory.newDeviceKey() }
     ) {
         self.service = service
         self.keychain = keychain
+        self.accessGroup = accessGroup
         self.makeIdentity = makeIdentity
     }
 
@@ -128,7 +131,7 @@ final class KeychainTailcatConnectionStore: TailcatConnectionStoring, @unchecked
     }
 
     func removeConnection(for profileID: UUID) throws {
-        let status = keychain.delete(query(account: profileID.uuidString))
+        let status = keychain.delete(try query(account: profileID.uuidString))
         guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStoreError.keychain(status) }
     }
 
@@ -146,13 +149,21 @@ final class KeychainTailcatConnectionStore: TailcatConnectionStoring, @unchecked
         }
     }
 
-    private func query(account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-         kSecAttrAccount as String: account, kSecAttrSynchronizable as String: false]
+    private func query(account: String) throws -> [String: Any] {
+        guard let accessGroup, !accessGroup.isEmpty else {
+            throw CredentialStoreError.missingAccessGroup
+        }
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false
+        ]
     }
 
     private func read(account: String) throws -> Data? {
-        var q = query(account: account)
+        var q = try query(account: account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         let result = keychain.copyMatching(q)
@@ -163,7 +174,7 @@ final class KeychainTailcatConnectionStore: TailcatConnectionStoring, @unchecked
     }
 
     private func write(_ data: Data, account: String) throws {
-        let q = query(account: account)
+        let q = try query(account: account)
         let status = keychain.update(q, attributes: [kSecValueData as String: data])
         if status == errSecSuccess { return }
         guard status == errSecItemNotFound else { throw CredentialStoreError.keychain(status) }

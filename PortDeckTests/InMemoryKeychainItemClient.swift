@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import XCTest
 @testable import PortDeck
 
 /// Stores the actual attributes and bytes sent by the adapter; no real Keychain access.
@@ -19,20 +20,49 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
     private(set) var calls: [Call] = []
     var failures: [Failure] = []
 
-    func seed(service: String, account: String, data: Data, synchronizable: Bool = true) {
-        items.append([kSecClass as String: kSecClassGenericPassword,
-                      kSecAttrService as String: service, kSecAttrAccount as String: account,
-                      kSecAttrSynchronizable as String: synchronizable, kSecValueData as String: data])
+    func seed(
+        service: String,
+        account: String,
+        data: Data,
+        synchronizable: Bool = true,
+        accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String
+    ) {
+        var item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: synchronizable,
+            kSecValueData as String: data
+        ]
+        if let accessGroup {
+            item[kSecAttrAccessGroup as String] = accessGroup
+        }
+        items.append(item)
     }
 
-    func attributes(service: String, account: String, synchronizable: Bool) -> [String: Any]? {
-        items.first { matches($0, query: [kSecAttrService as String: service,
-                                         kSecAttrAccount as String: account,
-                                         kSecAttrSynchronizable as String: synchronizable]) }
+    func attributes(
+        service: String,
+        account: String,
+        synchronizable: Bool,
+        accessGroup: String? = nil
+    ) -> [String: Any]? {
+        var query: [String: Any] = [
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: synchronizable
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return items.first { matches($0, query: query) }
     }
 
-    func data(account: String) -> Data? {
-        items.first { $0[kSecAttrAccount as String] as? String == account }?[kSecValueData as String] as? Data
+    func data(account: String, accessGroup: String? = nil) -> Data? {
+        var query: [String: Any] = [kSecAttrAccount as String: account]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return items.first { matches($0, query: query) }?[kSecValueData as String] as? Data
     }
 
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: Any?) {
@@ -86,9 +116,74 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
     }
 
     private func matches(_ item: [String: Any], query: [String: Any]) -> Bool {
-        [kSecClass, kSecAttrService, kSecAttrAccount, kSecAttrSynchronizable].allSatisfy { key in
+        [kSecClass, kSecAttrService, kSecAttrAccount, kSecAttrSynchronizable, kSecAttrAccessGroup].allSatisfy { key in
             guard let expected = query[key as String] as? NSObject else { return true }
             return (item[key as String] as? NSObject) == expected
         }
     }
+}
+
+/// Proves native Keychain access to both the app-private and shared-drafts groups.
+/// An unsigned simulator host fails the first disposable insert with `errSecMissingEntitlement`
+/// and skips; a signed host must have entitlement for both groups.
+func requireNativeKeychainAccessGroups(
+    service: String,
+    synchronizable: Bool,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) throws -> (privateGroup: String, draftGroup: String) {
+    let privateGroup = try XCTUnwrap(
+        Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String,
+        file: file,
+        line: line
+    )
+    let draftGroup = try XCTUnwrap(
+        Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String,
+        file: file,
+        line: line
+    )
+    XCTAssertTrue(privateGroup.hasSuffix("net.shadowpuppet.PortDeck"), file: file, line: line)
+    XCTAssertTrue(draftGroup.hasSuffix("net.shadowpuppet.PortDeck.shared-drafts"), file: file, line: line)
+    XCTAssertNotEqual(privateGroup, draftGroup, file: file, line: line)
+
+    let client = SystemKeychainItemClient()
+    let probeAccount = "probe-\(UUID().uuidString)"
+    let accessible: CFString = synchronizable
+        ? kSecAttrAccessibleAfterFirstUnlock
+        : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+    func probe(_ group: String) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: group,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: probeAccount,
+            kSecAttrSynchronizable as String: synchronizable
+        ]
+        var insert = query
+        insert[kSecValueData as String] = Data("probe".utf8)
+        insert[kSecAttrAccessible as String] = accessible
+        let status = client.add(insert)
+        if status == errSecSuccess {
+            XCTAssertEqual(client.delete(query), errSecSuccess, file: file, line: line)
+        }
+        return status
+    }
+
+    let hostBundleIsSigned = FileManager.default.fileExists(
+        atPath: Bundle.main.bundleURL.appendingPathComponent("_CodeSignature").path
+    )
+    let isCI = ProcessInfo.processInfo.environment["CI"] != nil
+
+    let privateStatus = probe(privateGroup)
+    let draftStatus = probe(draftGroup)
+    if privateStatus == errSecMissingEntitlement,
+       draftStatus == errSecMissingEntitlement,
+       !hostBundleIsSigned,
+       !isCI {
+        throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
+    }
+    XCTAssertEqual(privateStatus, errSecSuccess, "Signed host must have access to PrivateKeychainAccessGroup", file: file, line: line)
+    XCTAssertEqual(draftStatus, errSecSuccess, "Signed host must have access to DraftAccessGroup", file: file, line: line)
+    return (privateGroup, draftGroup)
 }
