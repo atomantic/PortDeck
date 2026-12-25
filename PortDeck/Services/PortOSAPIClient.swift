@@ -305,6 +305,7 @@ struct PortOSAPIClient: Sendable {
         baseURL: URL,
         password: String?
     ) async throws -> PaletteActionResponse {
+        let id = try Self.pathID(id)
         let body = try encoder.encode(ActionRequest(args: arguments))
         return try await request(
             baseURL: baseURL,
@@ -322,6 +323,7 @@ struct PortOSAPIClient: Sendable {
         baseURL: URL,
         password: String?
     ) async throws -> DailyLogResponse {
+        let date = try Self.pathID(date)
         let body = try encoder.encode(DailyLogRequest(text: text, source: source))
         return try await request(
             baseURL: baseURL,
@@ -368,7 +370,8 @@ struct PortOSAPIClient: Sendable {
     }
 
     func probe(peerID: String, baseURL: URL, password: String?) async throws -> FederationPeer {
-        try await request(
+        let peerID = try Self.pathID(peerID)
+        return try await request(
             baseURL: baseURL,
             path: "/api/instances/peers/\(peerID)/probe",
             method: "POST",
@@ -411,6 +414,7 @@ struct PortOSAPIClient: Sendable {
         baseURL: URL,
         password: String?
     ) async throws -> FederationPeer {
+        let peerID = try Self.pathID(peerID)
         var payload: [String: JSONValue] = [:]
         if let enabled { payload["enabled"] = .bool(enabled) }
         if let fullSync { payload["fullSync"] = .bool(fullSync) }
@@ -424,7 +428,8 @@ struct PortOSAPIClient: Sendable {
     }
 
     func connect(peerID: String, baseURL: URL, password: String?) async throws -> FederationPeer {
-        try await request(
+        let peerID = try Self.pathID(peerID)
+        return try await request(
             baseURL: baseURL,
             path: "/api/instances/peers/\(peerID)/connect",
             method: "POST",
@@ -434,7 +439,8 @@ struct PortOSAPIClient: Sendable {
     }
 
     func removePeer(peerID: String, baseURL: URL, password: String?) async throws -> JSONValue {
-        try await request(
+        let peerID = try Self.pathID(peerID)
+        return try await request(
             baseURL: baseURL,
             path: "/api/instances/peers/\(peerID)",
             method: "DELETE",
@@ -443,7 +449,8 @@ struct PortOSAPIClient: Sendable {
     }
 
     func sync(peerID: String, baseURL: URL, password: String?) async throws -> JSONValue {
-        try await request(
+        let peerID = try Self.pathID(peerID)
+        return try await request(
             baseURL: baseURL,
             path: "/api/instances/peers/\(peerID)/sync",
             method: "POST",
