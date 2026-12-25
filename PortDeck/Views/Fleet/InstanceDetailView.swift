@@ -336,24 +336,36 @@ struct InstanceDetailView: View {
         .font(.subheadline)
     }
 
+    /// Replaces the topology and drops warnings for peers it no longer lists. Only peers in
+    /// `knownNotices` are eligible, so a warning added while the request was in flight survives.
+    @MainActor
+    private func adopt(_ fresh: PortOSTopology, knownNotices: Set<String>) {
+        topology = fresh
+        peerNotices = peerNotices.filter { notice in
+            !knownNotices.contains(notice.key) || fresh.peers.contains { $0.id == notice.key }
+        }
+    }
+
+    @MainActor
+    private func fetchTopology(baseURL: URL, password: String?) async throws {
+        let knownNotices = Set(peerNotices.keys)
+        adopt(try await appState.api.topology(baseURL: baseURL, password: password), knownNotices: knownNotices)
+    }
+
     private enum PeerOperation { case probe, sync, connect }
 
     @MainActor
     private func refresh() async {
         guard let check = InstanceRefresh(instance) else { return }
         let id = refreshID
-        // Only warnings that existed when this request began can be pruned; one added mid-flight may be missing from its snapshot.
-        let noticePeerIDs = Set(peerNotices.keys)
+        let knownNotices = Set(peerNotices.keys)
         isRefreshing = true
         message = nil
         defer { if refreshID == id { isRefreshing = false } }
         do {
             let result = try await check.run(api: appState.api, credentials: appState.credentials)
             guard check.isCurrent else { return }
-            topology = result.topology
-            // Drop warnings for peers another client removed; a failed refresh keeps them.
-            let livePeerIDs = Set(result.topology.peers.map(\.id))
-            peerNotices = peerNotices.filter { !noticePeerIDs.contains($0.key) || livePeerIDs.contains($0.key) }
+            adopt(result.topology, knownNotices: knownNotices)
             try modelContext.save()
             await refreshRemoteDesktop(check: check, password: result.password)
         } catch is CancellationError {
@@ -420,7 +432,7 @@ struct InstanceDetailView: View {
                     peer: peer, baseURL: baseURL, password: password, instanceName: instance.displayName
                 )
             }
-            topology = try await appState.api.topology(baseURL: baseURL, password: password)
+            try await fetchTopology(baseURL: baseURL, password: password)
         } catch {
             message = error.portOSDescription(instanceName: instance.displayName)
         }
@@ -441,7 +453,7 @@ struct InstanceDetailView: View {
                 baseURL: baseURL,
                 password: password
             )
-            topology = try await appState.api.topology(baseURL: baseURL, password: password)
+            try await fetchTopology(baseURL: baseURL, password: password)
         } catch {
             message = error.portOSDescription(instanceName: instance.displayName)
         }
@@ -458,7 +470,7 @@ struct InstanceDetailView: View {
             let password = try appState.credentials.password(for: instance.localID)
             _ = try await appState.api.removePeer(peerID: peer.id, baseURL: baseURL, password: password)
             peerNotices[peer.id] = nil
-            topology = try await appState.api.topology(baseURL: baseURL, password: password)
+            try await fetchTopology(baseURL: baseURL, password: password)
         } catch {
             message = error.portOSDescription(instanceName: instance.displayName)
         }
