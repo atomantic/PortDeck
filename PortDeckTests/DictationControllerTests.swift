@@ -232,6 +232,28 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
+
+    func testBackgroundThreadInterruptionFollowedByStartErrorDoesNotPublishErrorMessage() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        harness.onStart = { _ in
+            DispatchQueue.global().sync {
+                center.post(
+                    name: AVAudioSession.interruptionNotification,
+                    object: AVAudioSession.sharedInstance(),
+                    userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+                )
+            }
+            throw NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "start failed"])
+        }
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
 }
 
 @MainActor

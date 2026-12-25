@@ -50,6 +50,23 @@ final class DictationController {
         var events: [RecognitionEvent] = []
     }
 
+    private final class SessionInvalidationFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var invalidated = false
+
+        var isInvalidated: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return invalidated
+        }
+
+        func invalidate() {
+            lock.lock()
+            invalidated = true
+            lock.unlock()
+        }
+    }
+
     struct Backend {
         let requestSpeechAuthorization: @Sendable () async -> Bool
         let requestMicrophoneAuthorization: @Sendable () async -> Bool
@@ -203,7 +220,8 @@ final class DictationController {
             return
         }
 
-        installAudioObservers(for: id)
+        let invalidationFlag = SessionInvalidationFlag()
+        installAudioObservers(for: id, invalidationFlag: invalidationFlag)
         let startupBuffer = StartupEventBuffer()
         do {
             let capture = try backend.startCapture { [weak self] event in
@@ -216,7 +234,7 @@ final class DictationController {
                     }
                 }
             }
-            guard sessionID == id, !Task.isCancelled else {
+            guard sessionID == id, !Task.isCancelled, !invalidationFlag.isInvalidated else {
                 capture.stop()
                 stopIfCurrentSession(id)
                 return
@@ -231,7 +249,7 @@ final class DictationController {
             }
         } catch {
             guard sessionID == id else { return }
-            if !Task.isCancelled {
+            if !Task.isCancelled && !invalidationFlag.isInvalidated {
                 errorMessage = error.localizedDescription
             }
             stop()
@@ -304,7 +322,7 @@ final class DictationController {
         }
     }
 
-    private func installAudioObservers(for id: UUID) {
+    private func installAudioObservers(for id: UUID, invalidationFlag: SessionInvalidationFlag) {
         removeAudioObservers()
         let interruptionObserver = notificationCenter.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -315,6 +333,7 @@ final class DictationController {
                   AVAudioSession.InterruptionType(rawValue: rawValue) == .began else {
                 return
             }
+            invalidationFlag.invalidate()
             Self.runOnMainActor {
                 self?.stopIfCurrentSession(id)
             }
@@ -324,6 +343,7 @@ final class DictationController {
             object: nil,
             queue: nil
         ) { [weak self] _ in
+            invalidationFlag.invalidate()
             Self.runOnMainActor {
                 self?.stopIfCurrentSession(id)
             }
