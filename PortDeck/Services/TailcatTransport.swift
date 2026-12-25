@@ -75,10 +75,10 @@ actor TailcatTunnelPool {
     nonisolated let store: any TailcatConnectionStoring
     private let factory: any TailcatTunnelCreating
     private var drafts: [UUID: TailcatConnection] = [:]
-    private var tunnels: [UUID: (TailcatConnection, any TailcatLocalTunnel, removals: Int)] = [:]
-    /// Pairings removed per profile. A pooled tunnel records the count it was last
-    /// routed under, which tells it apart from the tunnel of a later pairing.
-    private nonisolated let removals = OSAllocatedUnfairLock(initialState: [UUID: Int]())
+    private var tunnels: [UUID: (TailcatConnection, any TailcatLocalTunnel, generation: Int)] = [:]
+    /// Ended pairings per profile. A pooled tunnel records the generation that opened
+    /// it, which tells it apart from the tunnel of an earlier or later pairing.
+    private nonisolated let generations = OSAllocatedUnfairLock(initialState: [UUID: Int]())
 
     init(
         store: any TailcatConnectionStoring = KeychainTailcatConnectionStore(),
@@ -123,11 +123,16 @@ actor TailcatTunnelPool {
 
     nonisolated func removeSavedConnection(for profileID: UUID) throws {
         try store.removeConnection(for: profileID)
-        removals.withLock { $0[profileID, default: 0] += 1 }
     }
 
-    private nonisolated func removalCount(for profileID: UUID) -> Int {
-        removals.withLock { $0[profileID, default: 0] }
+    /// Marks a removal as final and returns the ended generation, for `retire`.
+    /// Synchronous, so that no new pairing can slip in after the removal is saved.
+    nonisolated func endPairing(for profileID: UUID) -> Int {
+        generations.withLock {
+            let ended = $0[profileID, default: 0]
+            $0[profileID] = ended + 1
+            return ended
+        }
     }
 
     func disconnect(_ profileID: UUID) {
@@ -137,10 +142,13 @@ actor TailcatTunnelPool {
     /// Runs `revoke` over a removed profile's tunnel, opening one from its captured
     /// pairing if necessary, then closes it. Nothing is saved or added to the pool,
     /// so a re-paired profile gets its own tunnel, which this never closes.
-    func retire(_ profileID: UUID, previous: TailcatConnection?, revoke: (@Sendable () async -> Void)?) async {
+    func retire(
+        _ profileID: UUID, generation: Int, previous: TailcatConnection?,
+        revoke: (@Sendable () async -> Void)?
+    ) async {
         var tunnel: (any TailcatLocalTunnel)?
-        // Take the removed pairing's tunnel before suspending. A later pairing's stays.
-        if let open = tunnels[profileID], open.removals != removalCount(for: profileID) {
+        // Take the removed pairing's tunnel before suspending. No other generation's.
+        if let open = tunnels[profileID], open.generation == generation {
             tunnels[profileID] = nil
             if open.0 == previous { tunnel = open.1 } else { open.1.close() }
         }
@@ -165,18 +173,18 @@ actor TailcatTunnelPool {
             return try localRoute(url, through: retired.tunnel)
         }
         // Read before the pairing, so a removal in between leaves this tunnel retirable.
-        let removalCount = removalCount(for: profileID)
+        let generation = generations.withLock { $0[profileID, default: 0] }
         guard let connection = try drafts[profileID] ?? store.connection(for: profileID) else {
             throw TailcatError.missingPairing
         }
         let tunnel: any TailcatLocalTunnel
-        if let existing = tunnels[profileID], existing.0 == connection {
+        if let existing = tunnels[profileID], existing.0 == connection, existing.generation == generation {
             tunnel = existing.1
         } else {
             disconnect(profileID)
             tunnel = try factory.open(connection: connection, privateKey: store.devicePrivateKey())
+            tunnels[profileID] = (connection, tunnel, generation)
         }
-        tunnels[profileID] = (connection, tunnel, removalCount)
         return try localRoute(url, through: tunnel)
     }
 

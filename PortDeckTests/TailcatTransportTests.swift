@@ -482,22 +482,28 @@ extension TailcatTransportTests {
 
     func testRetiringAProfileNeverClosesTheTunnelOfItsNewPairing() async throws {
         let factory = SequencedTailcatFactory()
-        let keychain = InMemoryKeychainItemClient()
-        let store = KeychainTailcatConnectionStore(keychain: keychain, makeIdentity: { "unit-private-key" })
+        let store = KeychainTailcatConnectionStore(keychain: InMemoryKeychainItemClient(), makeIdentity: { "unit-private-key" })
         let pool = TailcatTunnelPool(store: store, factory: factory)
         let id = UUID()
         let url = TailcatEndpoint.make(profileID: id)
         let pairing = TailcatConnection(address: "tcUNIT-placeholder", origin: "http://127.0.0.1:5565")
-        try store.setConnection(pairing, for: id)
-        _ = try await pool.route(url)
-        try pool.removeSavedConnection(for: id)
+        var closes: [Int] { factory.tunnels.map(\.closeCount) }
+        func remove() throws -> Int {
+            try pool.removeSavedConnection(for: id)
+            return pool.endPairing(for: id)
+        }
+        func pairAndRoute() async throws {
+            try store.setConnection(pairing, for: id)
+            _ = try await pool.route(url)
+        }
+        try await pairAndRoute()
+        let first = try remove()
         let (started, didStart) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
-
         defer { release.finish() }
 
         let retiring = Task {
-            await pool.retire(id, previous: pairing) {
+            await pool.retire(id, generation: first, previous: pairing) {
                 didStart.finish()
                 for await _ in released {}
             }
@@ -507,22 +513,25 @@ extension TailcatTransportTests {
         for await _ in started {}
         // Other callers cannot use the removed pairing while its logout is in flight.
         await assertAsyncThrows(try await pool.route(url))
-        try store.setConnection(pairing, for: id)
-        _ = try await pool.route(url)
+        try await pairAndRoute()
         release.finish()
         await retiring.value
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0])
+        XCTAssertEqual(closes, [1, 0])
 
-        // A revocation that starts only after re-pairing gets its own tunnel too.
-        await pool.retire(id, previous: pairing) {}
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
+        // Paired and routed again before the retirement runs: the old tunnel is
+        // replaced, and the retirement uses one of its own.
+        let second = try remove()
+        try await pairAndRoute()
+        XCTAssertEqual(closes, [1, 1, 0])
+        await pool.retire(id, generation: second, previous: pairing) {}
+        XCTAssertEqual(closes, [1, 1, 0, 1])
 
-        // Nor is it mistaken for the removed one when the store cannot be read.
-        keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]
-        await pool.retire(id, previous: pairing, revoke: nil)
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
-        await pool.disconnectAll()
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1])
+        // A late retirement leaves a later removal's tunnel for that removal.
+        let third = try remove()
+        await pool.retire(id, generation: second, previous: pairing) {}
+        XCTAssertEqual(closes, [1, 1, 0, 1, 1])
+        await pool.retire(id, generation: third, previous: pairing) {}
+        XCTAssertEqual(closes, [1, 1, 1, 1, 1])
     }
 
     /// A removable Tailcat profile with a session, recording logout and tunnel close.

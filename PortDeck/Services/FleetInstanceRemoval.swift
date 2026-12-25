@@ -35,12 +35,13 @@ enum FleetInstanceRemoval: Sendable {
         case .directCredential:
             if let baseURL { api.revokeSession(baseURL: baseURL, token: token) }
         case let .devicePairing(id, pool, previous):
+            let generation = pool.endPairing(for: id)
             Task {
                 var logout: (@Sendable () async -> Void)?
                 if let baseURL, let token {
                     logout = { await api.revokeSession(baseURL: baseURL, token: token)?.value }
                 }
-                await pool.retire(id, previous: previous, revoke: logout)
+                await pool.retire(id, generation: generation, previous: previous, revoke: logout)
             }
         }
     }
