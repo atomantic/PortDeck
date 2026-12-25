@@ -366,6 +366,57 @@ final class TailcatTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedRemovalKeepsSessionWhetherOrNotThePairingRestores() async throws {
+        for pairingRestoreFails in [false, true] {
+            let container = try ModelContainer(for: PortOSInstance.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            let context = container.mainContext
+            context.autosaveEnabled = false
+            let pairingKeychain = InMemoryKeychainItemClient()
+            let store = KeychainTailcatConnectionStore(keychain: pairingKeychain, makeIdentity: { "unit-private-key" })
+            let pool = TailcatTunnelPool(store: store, factory: TailcatTestFactory(tunnel: TailcatTestTunnel()))
+            let id = UUID()
+            let url = TailcatEndpoint.make(profileID: id)
+            try store.setConnection(testConnection, for: id)
+            let instance = PortOSInstance(localID: id, baseURL: url, health:
+                PortOSHealth(status: "ok", version: "1", hostname: "Unit", instanceID: "private-instance", name: "Unit", authRequired: true, scheme: "http"))
+            context.insert(instance)
+            try context.save()
+            let suite = "TailcatRemovalTests.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let http = TailcatTestHTTPTransport()
+            let sessionKeychain = InMemoryKeychainItemClient()
+            let api = PortOSAPIClient(
+                transport: TailcatRoutingTransport(pool: pool, direct: http),
+                sessions: OperatorSessionFixture.store(sessionKeychain)
+            )
+            let state = AppState(api: api, defaults: defaults, tailcat: pool, saveFleetRemoval: { _ in
+                if pairingRestoreFails {
+                    pairingKeychain.failures = [.init(operation: .add, status: errSecInteractionNotAllowed)]
+                }
+                throw CocoaError(.fileWriteUnknown)
+            })
+            let key = instance.baseURLString
+            await state.api.sessions.seed("operator-session", for: key)
+
+            await assertAsyncThrows(try await state.removeFleetInstance(instance, modelContext: context)) { error in
+                if pairingRestoreFails {
+                    guard case TailcatError.pairingRestoreFailed = error else {
+                        return XCTFail("Expected the pairing error, got \(error)")
+                    }
+                } else {
+                    XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+                }
+            }
+
+            XCTAssertEqual(sessionKeychain.data(account: key), Data("operator-session".utf8))
+            let kept = await state.api.sessions.token(for: key)
+            XCTAssertEqual(kept, "operator-session")
+            XCTAssertNil(http.lastRequest, "A failed removal must not log out")
+        }
+    }
+
+    @MainActor
     func testPairingRemovalFailurePreservesRowSelectionAndTunnelWithoutRestoration() async throws {
         let fixture = try TailcatRemovalFixture()
         _ = try await fixture.pool.route(XCTUnwrap(fixture.instance.baseURL))

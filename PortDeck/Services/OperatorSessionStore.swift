@@ -164,4 +164,13 @@ final class OperatorSessionStore: Sendable {
     func removePersistedToken(for key: String) throws -> String? {
         try state.withLock { try $0.remove(for: key, requireDeletion: true) }
     }
+
+    /// Puts back a token taken by `removePersistedToken` when the profile is
+    /// kept after all. A newer session or a pending login wins.
+    func restorePersistedToken(_ token: String, for key: String) {
+        state.withLock { state in
+            guard state.logins[key] == nil, state.token(for: key) == nil else { return }
+            state.store(token, for: key)
+        }
+    }
 }

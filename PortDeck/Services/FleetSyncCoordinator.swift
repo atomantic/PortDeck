@@ -187,6 +187,12 @@ actor FleetSyncWorker {
         }
     }
 
+    /// Separate from `restore`, so a pairing that cannot be restored does not
+    /// also cost the session. `endpoint` is the one whose token was removed.
+    func restoreSession(_ token: String?, for endpoint: String) {
+        if let token { api?.sessions.restorePersistedToken(token, for: endpoint) }
+    }
+
     func restore(_ compensation: FleetInstanceRemoval.Compensation) throws {
         try compensation.restoreAfterPersistenceFailure()
     }

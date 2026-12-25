@@ -66,6 +66,53 @@ final class OperatorSessionStoreTests: XCTestCase {
         }
     }
 
+    func testRestorePutsRemovedTokenBackInMemoryAndKeychain() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        for store in [OperatorSessionFixture.store(keychain), OperatorSessionStore()] {
+            await store.seed("kept-session", for: key)
+            XCTAssertEqual(try store.removePersistedToken(for: key), "kept-session")
+
+            store.restorePersistedToken("kept-session", for: key)
+
+            let current = await store.token(for: key)
+            XCTAssertEqual(current, "kept-session")
+        }
+        XCTAssertEqual(keychain.data(account: key), Data("kept-session".utf8))
+    }
+
+    func testRestoreNeverOverwritesNewerSession() async {
+        let keychain = InMemoryKeychainItemClient()
+        for store in [OperatorSessionFixture.store(keychain), OperatorSessionStore()] {
+            await store.seed("newer", for: key)
+            store.restorePersistedToken("older", for: key)
+            let current = await store.token(for: key)
+            XCTAssertEqual(current, "newer")
+        }
+        // A newer token that this store has not cached yet.
+        let uncached = OperatorSessionFixture.store(keychain)
+        uncached.restorePersistedToken("older", for: key)
+        let current = await uncached.token(for: key)
+        XCTAssertEqual(current, "newer")
+        XCTAssertEqual(keychain.data(account: key), Data("newer".utf8))
+    }
+
+    func testRestoreYieldsToPendingLogin() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let gate = LoginGate()
+        let login = Task { try await store.login(for: key) { await gate.run() } }
+        await gate.waitUntilStarted()
+
+        store.restorePersistedToken("older", for: key)
+        XCTAssertNil(keychain.data(account: key))
+        await gate.release(with: "newer")
+        _ = try await login.value
+
+        let current = await store.token(for: key)
+        XCTAssertEqual(current, "newer")
+        XCTAssertEqual(keychain.data(account: key), Data("newer".utf8))
+    }
+
     func testSynchronousRemovalPreventsPendingLoginFromRestoringToken() async throws {
         let keychain = InMemoryKeychainItemClient()
         let store = OperatorSessionFixture.store(keychain)
