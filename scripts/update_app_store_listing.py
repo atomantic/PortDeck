@@ -76,12 +76,14 @@ def load_env(path: Path) -> dict[str, str]:
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
+    text = PROJECT_FILE.read_text()
+    keys = re.findall(r"^[ \t]*MARKETING_VERSION[ \t]*:", text, re.MULTILINE)
     values = [
         match.group(1) or match.group(2) or match.group(3)
-        for match in MARKETING_VERSION_PATTERN.finditer(PROJECT_FILE.read_text())
+        for match in MARKETING_VERSION_PATTERN.finditer(text)
         if match.group(1) or match.group(2) or match.group(3)
     ]
-    if len(values) != 1:
+    if len(keys) != 1 or len(values) != 1:
         raise RuntimeError(
             f"Expected exactly one MARKETING_VERSION dotted version in {PROJECT_FILE}, "
             f"found {len(values)}; pass --version"

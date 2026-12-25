@@ -200,6 +200,7 @@ class MarketingVersionTests(unittest.TestCase):
             "padded quoted value": ('MARKETING_VERSION: " 1.2.3 "',),
             "hash without space": ("MARKETING_VERSION: 9.8.7#draft",),
             "duplicate": ('MARKETING_VERSION: "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
+            "valid then malformed duplicate": ('MARKETING_VERSION: "1.1.0"', "MARKETING_VERSION: ~"),
         }
         for name, lines in cases.items():
             with self.subTest(case=name):
