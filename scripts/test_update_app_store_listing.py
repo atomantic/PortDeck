@@ -211,11 +211,20 @@ class MarketingVersionTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "not a dotted version number"):
                     listing.read_marketing_version()
 
-    def test_duplicate_setting_is_ambiguous(self) -> None:
+    def test_only_project_settings_base_is_read(self) -> None:
         self.project.write_text(
             'targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n'
-            'settings:\n  base:\n    MARKETING_VERSION: "1.1.0"\n'
+            'settings:\n  base:\n    MARKETING_VERSION: "1.1.0" # project\n'
         )
+        self.assertEqual(listing.read_marketing_version(), "1.1.0")
+
+    def test_target_only_setting_is_not_used(self) -> None:
+        self.project.write_text('targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n')
+        with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
+            listing.read_marketing_version()
+
+    def test_duplicate_setting_in_base_is_ambiguous(self) -> None:
+        self.write_project('MARKETING_VERSION: "1.1.0"\n    MARKETING_VERSION: "1.2.0"')
         with self.assertRaisesRegex(RuntimeError, "set more than once"):
             listing.read_marketing_version()
 

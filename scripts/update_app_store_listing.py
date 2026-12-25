@@ -74,14 +74,37 @@ def load_env(path: Path) -> dict[str, str]:
     return values
 
 
+def project_base_settings(text: str) -> str:
+    """Return the lines under the project-level settings.base mapping (no YAML parser)."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
+    if start is None:
+        return ""
+    base_indent = None
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.strip() and not line[0].isspace():
+            break
+        indent = len(line) - len(line.lstrip(" "))
+        if base_indent is None:
+            match = re.match(r"^( +)base:\s*(#.*)?$", line)
+            if match:
+                base_indent = len(match.group(1))
+            continue
+        if line.strip() and indent <= base_indent:
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
-    matches = list(MARKETING_VERSION_PATTERN.finditer(PROJECT_FILE.read_text()))
+    matches = list(MARKETING_VERSION_PATTERN.finditer(project_base_settings(PROJECT_FILE.read_text())))
     if not matches:
-        raise RuntimeError(f"MARKETING_VERSION not found in {PROJECT_FILE}")
+        raise RuntimeError(f"MARKETING_VERSION not found in settings.base of {PROJECT_FILE}")
     if len(matches) > 1:
-        raise RuntimeError(f"MARKETING_VERSION is set more than once in {PROJECT_FILE}; pass --version")
+        raise RuntimeError(f"MARKETING_VERSION is set more than once in settings.base of {PROJECT_FILE}; pass --version")
     version = next((group for group in matches[0].groups() if group is not None), "").strip()
     if not version:
         raise RuntimeError(f"MARKETING_VERSION has no value in {PROJECT_FILE}")
