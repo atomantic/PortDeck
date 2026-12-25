@@ -14,6 +14,7 @@
 		06544B9E5A73A831003F47DA /* DailyLogHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C3FA6DDFCF9729EC16EE26 /* DailyLogHistoryView.swift */; };
 		06D1F82A8D5257FF2A7D6ED3 /* PaletteActionFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86E88594C42166D3ECB87D6 /* PaletteActionFixture.swift */; };
 		08381E808646DF3B61439FE8 /* TailcatSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A3D7457AFE39CCAF400DD52 /* TailcatSettingsSection.swift */; };
+		0B8500EA9129F123D4393376 /* FederationPeerSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF05DD6C7D85405E951623CF /* FederationPeerSetupTests.swift */; };
 		0BCB134D03DB14C14F995E67 /* CaptureComposerModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257B4C2EDB0AE72621B30F07 /* CaptureComposerModelTests.swift */; };
 		0E175D28ED8A9D55663F9889 /* OperatorQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36CC39CD79C42E0388D87BC3 /* OperatorQueueTests.swift */; };
 		12CC90CDB3AB578950258A48 /* BrainReviewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 651DB896690D7AE420C3CFA8 /* BrainReviewModel.swift */; };
@@ -109,6 +110,7 @@
 		E46F48DEDD1ABD5767DCDE0A /* MediaJobMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB2202ADED69807E84CA8DE /* MediaJobMonitor.swift */; };
 		E75437979F801B0B935B5B45 /* BrainReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A47EC4952AA65FA3D938916 /* BrainReviewView.swift */; };
 		E83422B887F3F213577822E7 /* ICloudFleetSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE28A9A2AD442F01E40A543C /* ICloudFleetSyncStore.swift */; };
+		E904F131DD786CD21FEA2D13 /* FederationPeerSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9410367BF2C204F41E964EF7 /* FederationPeerSetup.swift */; };
 		EE8AF231B8AF215492D03C55 /* PortOSEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = B564B4DDC3A549F757F70833 /* PortOSEndpoint.swift */; };
 		F26327C81AD2DC6ED0E7BB93 /* PostPracticeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F6D8D72BF95F96AFEF4307 /* PostPracticeModels.swift */; };
 		F781BAE78FB31434158E2C07 /* Color+Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B1938EA3EDA7D90928CA84 /* Color+Brand.swift */; };
@@ -233,6 +235,7 @@
 		8C37E2E818CB9E9F60F4CFF9 /* SharedDraftView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedDraftView.swift; sourceTree = "<group>"; };
 		8F4CE4D10A5A23785D9A21E8 /* QueuedTaskDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedTaskDetailView.swift; sourceTree = "<group>"; };
 		8FF8B03CDA8C461A38FB0AA3 /* MediaJobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaJobsView.swift; sourceTree = "<group>"; };
+		9410367BF2C204F41E964EF7 /* FederationPeerSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FederationPeerSetup.swift; sourceTree = "<group>"; };
 		982175FF5309C8E30EAD19F7 /* PortDeckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortDeckApp.swift; sourceTree = "<group>"; };
 		986E5FC9C6C9F4FDAC4504B9 /* PortOSInstanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSInstanceTests.swift; sourceTree = "<group>"; };
 		9F38D676C40C6EF4917EEDC4 /* OperatorDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorDemo.swift; sourceTree = "<group>"; };
@@ -275,6 +278,7 @@
 		F6DEB69F83D1B6FC2C5B5DEB /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		FC964019E70858DFC334CD3F /* TaskComposerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskComposerModel.swift; sourceTree = "<group>"; };
 		FE20B129EE9CF3B86792E9FE /* MediaJobMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaJobMonitorTests.swift; sourceTree = "<group>"; };
+		FF05DD6C7D85405E951623CF /* FederationPeerSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FederationPeerSetupTests.swift; sourceTree = "<group>"; };
 		FFBC34ADD9D0E7EC56691233 /* ActionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionDetailView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -412,6 +416,7 @@
 				11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */,
 				68F63D7F47072332EFA2378C /* DemoDataTests.swift */,
 				125A49A665389775ED75180E /* DictationControllerTests.swift */,
+				FF05DD6C7D85405E951623CF /* FederationPeerSetupTests.swift */,
 				73751CAAA98EB04FCD634273 /* FleetModelStoreTests.swift */,
 				4F651D909E74B6CD32AAD87E /* FleetRefreshTests.swift */,
 				C85C3E0C018CA085C75D3AF1 /* FleetRemovalTests.swift */,
@@ -538,6 +543,7 @@
 				57D2CFE90554D9616B0796AB /* DailyLogReminderScheduler.swift */,
 				6B351C0DF26B662D65EFFBB8 /* DemoData.swift */,
 				34429E825AA3AE3B5901EC9B /* DictationController.swift */,
+				9410367BF2C204F41E964EF7 /* FederationPeerSetup.swift */,
 				861B53204F64EE61105440BE /* FleetInstanceRemoval.swift */,
 				026532BA9E0C4BE182D063DA /* FleetModelStore.swift */,
 				D9DC74BF3856D9532DA45898 /* FleetRefresh.swift */,
@@ -733,6 +739,7 @@
 				6FADA363733182D1264E3117 /* DailyLogReminderTests.swift in Sources */,
 				62BBCA1D8D851F296A86C0B5 /* DemoDataTests.swift in Sources */,
 				99C86BD13910D7DD7A7B4D0E /* DictationControllerTests.swift in Sources */,
+				0B8500EA9129F123D4393376 /* FederationPeerSetupTests.swift in Sources */,
 				449C28E0BE65991762D4B6B1 /* FleetModelStoreTests.swift in Sources */,
 				70560B99EB2F5825873ECD3B /* FleetRefreshTests.swift in Sources */,
 				F796A5D1995E2BBD4EBE2AA8 /* FleetRemovalTests.swift in Sources */,
@@ -787,6 +794,7 @@
 				34791959EE25157E367AA2B7 /* DemoData.swift in Sources */,
 				E22BEA5680C61A40EC53F28C /* DictationController.swift in Sources */,
 				34190D2952D3B64C0DC60440 /* EditInstanceView.swift in Sources */,
+				E904F131DD786CD21FEA2D13 /* FederationPeerSetup.swift in Sources */,
 				2397E74C6B51CA70CFEFDE9D /* FleetInstanceRemoval.swift in Sources */,
 				9AD4280E63D6DA23AFA2C6E3 /* FleetModelStore.swift in Sources */,
 				7DD84D705EDB89F50C9EB50D /* FleetRefresh.swift in Sources */,
