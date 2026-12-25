@@ -117,10 +117,37 @@ class UploadTestFlightTests(unittest.TestCase):
             self.assertIn("UPLOAD SUCCEEDED", log_path.read_text())
 
             unwritable_log = root / "missing-dir" / "ios_upload.log"
-            result, _, _ = self.run_upload(
+            result, recorded_args, _ = self.run_upload(
                 'echo "UPLOAD SUCCEEDED with no errors."\nexit 0',
                 create_package=False,
                 extra_args=[str(package), str(unwritable_log)],
             )
             self.assertNotEqual(result.returncode, 0)
+            self.assertIsNone(recorded_args)
+
+    def test_dash_prefixed_relative_log_path_works(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            stub = bin_dir / "xcrun"
+            stub.write_text('#!/usr/bin/env bash\necho "UPLOAD SUCCEEDED"\nexit 0\n')
+            stub.chmod(stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            package = root / "PortDeck.ipa"
+            package.write_bytes(b"stub-ipa")
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["APPSTORE_API_KEY_ID"] = "KEY1234567"
+            env["APPSTORE_ISSUER_ID"] = "00000000-0000-0000-0000-000000000000"
+            result = subprocess.run(
+                [str(SCRIPT), str(package), "-upload.log"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            dash_log = root / "-upload.log"
+            self.assertTrue(dash_log.is_file())
+            self.assertIn("UPLOAD SUCCEEDED", dash_log.read_text())
 

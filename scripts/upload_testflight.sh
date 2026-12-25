@@ -41,6 +41,13 @@ FAIL_MARKERS='UPLOAD FAILED|Validation failed \(|ERROR ITMS-|product-errors'
 
 if [ "$#" -eq 2 ]; then
   UPLOAD_LOG="$2"
+  case "$UPLOAD_LOG" in
+    -*) UPLOAD_LOG="./$UPLOAD_LOG" ;;
+  esac
+  if ! : > "$UPLOAD_LOG"; then
+    echo "❌ Cannot open upload log: $UPLOAD_LOG" >&2
+    exit 1
+  fi
 else
   TMP_BASE="${TMPDIR:-/tmp}"
   UPLOAD_LOG="$(mktemp "${TMP_BASE%/}/portdeck-altool-upload.XXXXXX")"
