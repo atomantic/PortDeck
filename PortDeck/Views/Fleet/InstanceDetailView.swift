@@ -70,7 +70,7 @@ struct InstanceDetailView: View {
                             .accessibilityIdentifier("fleetRemovalError")
                             .id("fleetRemovalError")
                     }
-                    if let bannerError = message ?? (isRefreshing ? nil : instance.lastError), !bannerError.isEmpty {
+                    if let bannerError = [message, isRefreshing ? nil : instance.lastError].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                         InlineMessage(text: bannerError, kind: .error)
                     }
                     companionTools
