@@ -108,28 +108,30 @@ struct EditInstanceView: View {
             if let previousURL = instance.baseURL {
                 await appState.api.endSession(baseURL: previousURL)
             }
-            if requiresPassword {
-                try await appState.api.login(baseURL: baseURL, password: password)
-            }
-            let trimmedRemoteName = remoteName.trimmingCharacters(in: .whitespacesAndNewlines)
-            var confirmedName: String?
-            if trimmedRemoteName != instance.remoteName {
-                let identity = try await appState.api.renameSelf(
-                    name: trimmedRemoteName,
-                    baseURL: baseURL,
-                    password: requiresPassword ? password : nil
-                )
-                confirmedName = identity.name ?? trimmedRemoteName
-            }
-            try await appState.saveFleetProfile(
-                instance, password: requiresPassword ? password : nil, modelContext: modelContext
+            // The session opened here is ended if the rename or the save throws.
+            try await appState.api.withOpenedSession(
+                baseURL: baseURL, password: requiresPassword ? password : nil
             ) {
-                instance.baseURLString = baseURL.absoluteString
-                instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-                instance.apply(health: health)
-                instance.authRequired = requiresPassword
-                if let confirmedName { instance.remoteName = confirmedName }
-                instance.markSyncMetadataChanged()
+                let trimmedRemoteName = remoteName.trimmingCharacters(in: .whitespacesAndNewlines)
+                var confirmedName: String?
+                if trimmedRemoteName != instance.remoteName {
+                    let identity = try await appState.api.renameSelf(
+                        name: trimmedRemoteName,
+                        baseURL: baseURL,
+                        password: requiresPassword ? password : nil
+                    )
+                    confirmedName = identity.name ?? trimmedRemoteName
+                }
+                try await appState.saveFleetProfile(
+                    instance, password: requiresPassword ? password : nil, modelContext: modelContext
+                ) {
+                    instance.baseURLString = baseURL.absoluteString
+                    instance.localLabel = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                    instance.apply(health: health)
+                    instance.authRequired = requiresPassword
+                    if let confirmedName { instance.remoteName = confirmedName }
+                    instance.markSyncMetadataChanged()
+                }
             }
             onSaved()
             dismiss()

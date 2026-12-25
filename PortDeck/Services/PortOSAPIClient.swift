@@ -237,6 +237,25 @@ struct PortOSAPIClient: Sendable {
         return revokeSession(baseURL: baseURL, token: token)
     }
 
+    /// Logs in when `password` is set, runs `operation`, and ends the session that
+    /// login opened if `operation` throws, including when the task was cancelled.
+    /// The session's local token is removed before the error is rethrown; the server
+    /// logout runs in its own task and is not awaited, so an unreachable host does
+    /// not delay the error. Without a password no session is opened, so nothing is ended.
+    func withOpenedSession(baseURL: URL, password: String?, _ operation: () async throws -> Void) async throws {
+        guard let password else { return try await operation() }
+        let token = try await login(baseURL: baseURL, password: password)
+        do {
+            try await operation()
+        } catch {
+            // Only this login's token is removed and revoked. A login that replaced it
+            // for the same endpoint while the operation ran keeps its session.
+            await sessions.invalidate(token, for: Self.sessionKey(baseURL))
+            revokeSession(baseURL: baseURL, token: token)
+            throw error
+        }
+    }
+
     /// Revoke only the session already removed during fleet cleanup. A replacement
     /// may have logged in at this endpoint in the meantime.
     @discardableResult
