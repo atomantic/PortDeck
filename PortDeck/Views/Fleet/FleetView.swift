@@ -271,6 +271,12 @@ private struct InstanceCard: View {
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(instance.authRequired ? "Password required" : "No password required")
                 }
+                if !isChecking, let lastError = instance.lastError, !lastError.isEmpty {
+                    Text(lastError)
+                        .font(.caption)
+                        .foregroundStyle(Color.portOffline)
+                        .lineLimit(2)
+                }
             }
         }
     }
