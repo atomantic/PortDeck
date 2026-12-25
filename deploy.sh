@@ -3,14 +3,24 @@ set -euo pipefail
 
 # PortDeck - Local TestFlight Deploy
 #
-# Usage: ./deploy.sh [--skip-tests] [--ios] [--macos] [--watch] [--all]
+# Usage: ./deploy.sh [--skip-tests] [--ios] [--all]
 #
-#   Default (no platform flag): every platform the project has a scheme for.
-#   --ios / --macos / --watch : single platform
-#   --all                     : explicit "all available" (same as default)
-#
-# Uploads are serial with a 60s gap between each to avoid Apple's CDN
-# rejecting concurrent uploads from the same API key.
+#   Tests, archives, and uploads the iOS app to TestFlight.
+#   --ios / --all : accepted synonyms for the default iOS deploy.
+#   Unknown arguments are rejected before anything is built or uploaded.
+
+SKIP_TESTS=false
+for arg in "$@"; do
+    case "$arg" in
+        --skip-tests) SKIP_TESTS=true ;;
+        --ios|--all) ;;
+        *)
+            echo "❌ Unknown argument: $arg" >&2
+            echo "Usage: ./deploy.sh [--skip-tests] [--ios] [--all]" >&2
+            exit 2
+            ;;
+    esac
+done
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -51,59 +61,11 @@ BUILD_DIR="$SCRIPT_DIR/build"
 
 # Scheme names
 SCHEME_IOS="PortDeck"
-SCHEME_MACOS="PortDeck macOS"
-SCHEME_WATCH="PortDeck watchOS"
 SCHEME_TEST="PortDeck"
 TEST_BUNDLE="PortDeckTests"
 APP_NAME="PortDeck"
 
-AVAILABLE_SCHEMES=$(xcodebuild -project "$PROJECT" -list 2>/dev/null || true)
-has_scheme() { echo "$AVAILABLE_SCHEMES" | grep -qxE "[[:space:]]*$1"; }
-
-HAS_IOS=false;   has_scheme "$SCHEME_IOS"   && HAS_IOS=true
-HAS_MACOS=false; has_scheme "$SCHEME_MACOS" && HAS_MACOS=true
-HAS_WATCH=false; has_scheme "$SCHEME_WATCH" && HAS_WATCH=true
-
-SKIP_TESTS=false
-BUILD_IOS=false
-BUILD_MACOS=false
-BUILD_WATCH=false
-EXPLICIT_IOS=false
-EXPLICIT_MACOS=false
-EXPLICIT_WATCH=false
-FAN_OUT=false
-for arg in "$@"; do
-    case "$arg" in
-        --skip-tests) SKIP_TESTS=true ;;
-        --ios)   EXPLICIT_IOS=true ;;
-        --macos) EXPLICIT_MACOS=true ;;
-        --watch) EXPLICIT_WATCH=true ;;
-        --all)   FAN_OUT=true ;;
-    esac
-done
-
-if ! $EXPLICIT_IOS && ! $EXPLICIT_MACOS && ! $EXPLICIT_WATCH && ! $FAN_OUT; then
-    FAN_OUT=true
-fi
-if $FAN_OUT; then
-    $HAS_IOS   && BUILD_IOS=true
-    $HAS_MACOS && BUILD_MACOS=true
-    $HAS_WATCH && BUILD_WATCH=true
-fi
-if $EXPLICIT_IOS;   then $HAS_IOS   || { echo "❌ iOS scheme '$SCHEME_IOS' not found";     exit 1; }; BUILD_IOS=true;   fi
-if $EXPLICIT_MACOS; then $HAS_MACOS || { echo "❌ macOS scheme '$SCHEME_MACOS' not found"; exit 1; }; BUILD_MACOS=true; fi
-if $EXPLICIT_WATCH; then $HAS_WATCH || { echo "❌ watchOS scheme '$SCHEME_WATCH' not found"; exit 1; }; BUILD_WATCH=true; fi
-
-if ! $BUILD_IOS && ! $BUILD_MACOS && ! $BUILD_WATCH; then
-    echo "❌ No platforms to build."
-    exit 1
-fi
-
-MSG="🎯 Deploying to:"
-if $BUILD_IOS;   then MSG="$MSG iOS";     fi
-if $BUILD_MACOS; then MSG="$MSG macOS";   fi
-if $BUILD_WATCH; then MSG="$MSG watchOS"; fi
-echo "$MSG"
+echo "🎯 Deploying to: iOS"
 
 # Auto-increment build # with rollback on failure.
 CURRENT_BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION:' project.yml | awk '{print $2}')
@@ -182,153 +144,53 @@ cat > "$EXPORT_PLIST" <<EOF
 </plist>
 EOF
 
-UPLOADED_ONE=false
-inter_upload_delay() {
-    if $UPLOADED_ONE; then
-        echo "⏳ Waiting 60s before next upload to avoid Apple CDN contention..."
-        sleep 60
-    fi
-}
-
 # --- iOS ---
-if $BUILD_IOS; then
-    ARCHIVE_IOS="$BUILD_DIR/${APP_NAME}_iOS.xcarchive"
-    EXPORT_IOS="$BUILD_DIR/export_ios"
+ARCHIVE_IOS="$BUILD_DIR/${APP_NAME}_iOS.xcarchive"
+EXPORT_IOS="$BUILD_DIR/export_ios"
 
-    echo "📦 Archiving iOS..."
-    xcodebuild archive \
-        -project "$PROJECT" \
-        -scheme "$SCHEME_IOS" \
-        -configuration Release \
-        -destination 'generic/platform=iOS' \
-        -archivePath "$ARCHIVE_IOS" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
-    echo "✅ iOS archive complete"
+echo "📦 Archiving iOS..."
+xcodebuild archive \
+    -project "$PROJECT" \
+    -scheme "$SCHEME_IOS" \
+    -configuration Release \
+    -destination 'generic/platform=iOS' \
+    -archivePath "$ARCHIVE_IOS" \
+    -allowProvisioningUpdates \
+    -authenticationKeyPath "$KEY_PATH" \
+    -authenticationKeyID "$APPSTORE_API_KEY_ID" \
+    -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+    -quiet
+echo "✅ iOS archive complete"
 
-    PRIVACY_MANIFEST="$ARCHIVE_IOS/Products/Applications/$APP_NAME.app/PrivacyInfo.xcprivacy"
-    if [ ! -f "$PRIVACY_MANIFEST" ]; then
-        echo "❌ PrivacyInfo.xcprivacy is missing from the archived app"
-        exit 1
-    fi
-    plutil -lint "$PRIVACY_MANIFEST"
-    echo "✅ Archived privacy manifest verified"
+PRIVACY_MANIFEST="$ARCHIVE_IOS/Products/Applications/$APP_NAME.app/PrivacyInfo.xcprivacy"
+if [ ! -f "$PRIVACY_MANIFEST" ]; then
+    echo "❌ PrivacyInfo.xcprivacy is missing from the archived app"
+    exit 1
+fi
+plutil -lint "$PRIVACY_MANIFEST"
+echo "✅ Archived privacy manifest verified"
 
-    echo "📤 Exporting iOS IPA..."
-    xcodebuild -exportArchive \
-        -archivePath "$ARCHIVE_IOS" \
-        -exportOptionsPlist "$EXPORT_PLIST" \
-        -exportPath "$EXPORT_IOS" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
+echo "📤 Exporting iOS IPA..."
+xcodebuild -exportArchive \
+    -archivePath "$ARCHIVE_IOS" \
+    -exportOptionsPlist "$EXPORT_PLIST" \
+    -exportPath "$EXPORT_IOS" \
+    -allowProvisioningUpdates \
+    -authenticationKeyPath "$KEY_PATH" \
+    -authenticationKeyID "$APPSTORE_API_KEY_ID" \
+    -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+    -quiet
 
-    IPA_PATH=$(find "$EXPORT_IOS" -name '*.ipa' | head -1)
-    if [ -z "$IPA_PATH" ]; then
-        echo "❌ iOS IPA not found in $EXPORT_IOS"
-        ls -la "$EXPORT_IOS/"
-        exit 1
-    fi
-
-    inter_upload_delay
-    echo "🚀 Uploading iOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$IPA_PATH" "$BUILD_DIR/ios_upload.log"
-    echo "✅ iOS upload complete!"
-    UPLOADED_ONE=true
+IPA_PATH=$(find "$EXPORT_IOS" -name '*.ipa' | head -1)
+if [ -z "$IPA_PATH" ]; then
+    echo "❌ iOS IPA not found in $EXPORT_IOS"
+    ls -la "$EXPORT_IOS/"
+    exit 1
 fi
 
-# --- macOS ---
-if $BUILD_MACOS; then
-    ARCHIVE_MACOS="$BUILD_DIR/${APP_NAME}_macOS.xcarchive"
-    EXPORT_MACOS="$BUILD_DIR/export_macos"
-
-    echo "📦 Archiving macOS..."
-    xcodebuild archive \
-        -project "$PROJECT" \
-        -scheme "$SCHEME_MACOS" \
-        -configuration Release \
-        -destination 'generic/platform=macOS' \
-        -archivePath "$ARCHIVE_MACOS" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
-    echo "✅ macOS archive complete"
-
-    echo "📤 Exporting macOS pkg..."
-    xcodebuild -exportArchive \
-        -archivePath "$ARCHIVE_MACOS" \
-        -exportOptionsPlist "$EXPORT_PLIST" \
-        -exportPath "$EXPORT_MACOS" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
-
-    PKG_PATH=$(find "$EXPORT_MACOS" -name "*.pkg" | head -1)
-    if [ -z "$PKG_PATH" ]; then
-        echo "❌ macOS package not found in $EXPORT_MACOS"
-        ls -la "$EXPORT_MACOS/"
-        exit 1
-    fi
-
-    inter_upload_delay
-    echo "🚀 Uploading macOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$PKG_PATH" "$BUILD_DIR/macos_upload.log"
-    echo "✅ macOS upload complete!"
-    UPLOADED_ONE=true
-fi
-
-# --- watchOS (standalone) ---
-if $BUILD_WATCH; then
-    ARCHIVE_WATCH="$BUILD_DIR/${APP_NAME}_watchOS.xcarchive"
-    EXPORT_WATCH="$BUILD_DIR/export_watchos"
-
-    echo "📦 Archiving watchOS..."
-    xcodebuild archive \
-        -project "$PROJECT" \
-        -scheme "$SCHEME_WATCH" \
-        -configuration Release \
-        -destination 'generic/platform=watchOS' \
-        -archivePath "$ARCHIVE_WATCH" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
-    echo "✅ watchOS archive complete"
-
-    echo "📤 Exporting watchOS IPA..."
-    xcodebuild -exportArchive \
-        -archivePath "$ARCHIVE_WATCH" \
-        -exportOptionsPlist "$EXPORT_PLIST" \
-        -exportPath "$EXPORT_WATCH" \
-        -allowProvisioningUpdates \
-        -authenticationKeyPath "$KEY_PATH" \
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
-        -quiet
-
-    WATCH_IPA=$(find "$EXPORT_WATCH" -name "*.ipa" | head -1)
-    if [ -z "$WATCH_IPA" ]; then
-        echo "❌ watchOS IPA not found in $EXPORT_WATCH"
-        ls -la "$EXPORT_WATCH/"
-        exit 1
-    fi
-
-    inter_upload_delay
-    echo "🚀 Uploading watchOS to TestFlight..."
-    ./scripts/upload_testflight.sh "$WATCH_IPA" "$BUILD_DIR/watch_upload.log"
-    echo "✅ watchOS upload complete!"
-    UPLOADED_ONE=true
-fi
+echo "🚀 Uploading iOS to TestFlight..."
+./scripts/upload_testflight.sh "$IPA_PATH" "$BUILD_DIR/ios_upload.log"
+echo "✅ iOS upload complete!"
 
 echo "✅ Build $NEW_BUILD submitted to TestFlight."
 echo "🔗 https://appstoreconnect.apple.com/teams/69a6de6e-c0f9-47e3-e053-5b8c7c11a4d1/apps/6792223291/testflight"
