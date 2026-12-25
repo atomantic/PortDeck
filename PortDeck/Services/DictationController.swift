@@ -183,9 +183,38 @@ final class DictationController {
         }
     }
 
+    private final class AudioObserverBag: @unchecked Sendable {
+        private let lock = NSLock()
+        private let notificationCenter: NotificationCenter
+        private var observers: [NSObjectProtocol] = []
+
+        init(notificationCenter: NotificationCenter) {
+            self.notificationCenter = notificationCenter
+        }
+
+        deinit {
+            removeAll()
+        }
+
+        func replace(with newObservers: [NSObjectProtocol]) {
+            let old: [NSObjectProtocol]
+            lock.lock()
+            old = observers
+            observers = newObservers
+            lock.unlock()
+            for observer in old {
+                notificationCenter.removeObserver(observer)
+            }
+        }
+
+        func removeAll() {
+            replace(with: [])
+        }
+    }
+
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private let backend: Backend
-    @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private let audioObservers: AudioObserverBag
     @ObservationIgnored private var sceneActiveContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var activeCapture: ActiveCapture?
     @ObservationIgnored var onWaitingForSceneActive: (@MainActor () -> Void)?
@@ -201,12 +230,11 @@ final class DictationController {
     init(notificationCenter: NotificationCenter = .default, backend: Backend? = nil) {
         self.notificationCenter = notificationCenter
         self.backend = backend ?? .live()
+        self.audioObservers = AudioObserverBag(notificationCenter: notificationCenter)
     }
 
     deinit {
-        for observer in audioObservers {
-            notificationCenter.removeObserver(observer)
-        }
+        audioObservers.removeAll()
         if let capture = activeCapture {
             Self.runOnMainActor {
                 capture.stop()
@@ -387,13 +415,10 @@ final class DictationController {
                 self?.stopIfCurrentSession(id)
             }
         }
-        audioObservers = [interruptionObserver, resetObserver]
+        audioObservers.replace(with: [interruptionObserver, resetObserver])
     }
 
     private func removeAudioObservers() {
-        for observer in audioObservers {
-            notificationCenter.removeObserver(observer)
-        }
         audioObservers.removeAll()
     }
 
