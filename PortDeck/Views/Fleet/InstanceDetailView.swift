@@ -247,7 +247,11 @@ struct InstanceDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else if let status = remoteDesktopStatus {
-                    if instance.usesTailcat && status.tailcatIngressSupported != true {
+                    if !status.supported {
+                        Text("Remote desktop is not supported on this PortOS host.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if instance.usesTailcat && status.tailcatIngressSupported != true {
                         Text("This PortOS version does not advertise remote desktop through Tailcat. Update PortOS to a version with Tailcat remote-desktop support, or use a direct connection for the viewer.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -268,6 +272,10 @@ struct InstanceDetailView: View {
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    } else {
+                        Text("Remote desktop is currently unavailable on this host. Make sure the VNC host service is running, then refresh.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 } else if isRefreshing {
                     HStack(spacing: 8) {
