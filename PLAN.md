@@ -28,6 +28,7 @@ PortDeck is the iOS companion for PortOS defined by [PortOS issue #2678](https:/
 - [x] Passwordless tailnet-trust connections for reads; host-control writes there ask the user to set an instance password
 - [x] User-entered HTTP and HTTPS endpoints with port 5555 defaults
 - [x] HTTP ATS support for dynamic MagicDNS/Tailscale hosts without weakening TLS validation
+- [x] Optional Tailcat prototype for private-address connections, with device-only pairings and passwords (#26)
 
 ## Completed: federation management
 
@@ -60,11 +61,22 @@ PortDeck is the iOS companion for PortOS defined by [PortOS issue #2678](https:/
 - [x] Preserve task drafts and routing intent across authentication, connectivity, validation, and duplicate errors
 - [x] Support the Tasks surface in deterministic offline demo mode
 
+## Completed: companion workflows
+
+- [x] Review Hub: triage and snooze instance review items (#63, #64)
+- [x] Queued task follow-up and draft retention when the selected queue changes (#63)
+- [x] Browse Daily Log history and file Brain captures that need review (#67, #68)
+- [x] Share extension: stage a link or text in protected drafts and confirm delivery to Brain (#66)
+- [x] Daily Log reminders (#9)
+- [x] Media job monitoring (#69)
+
 ## Next: MeatSpace POST companion
 
-- [ ] Display POST configuration, recommendations, sessions, stats, and progress per instance
-- [ ] Add phone-first POST training/testing sessions
-- [ ] Add local reminders while push-notification plumbing is pending
+- [x] Phone-first multiplication practice drills with a 30-day progress count per instance (#65)
+- [x] Local daily POST practice reminders (#65)
+- [ ] Show POST configuration, recommendations, and detailed stats per instance (only the practice-entry count ships)
+- [ ] Add non-multiplication POST training and testing sessions
+- [ ] Send POST reminders through server push notifications once that plumbing exists
 - [ ] Reconcile progress through iCloud JSON once the PortOS import endpoint exists
 
 ## Hardening before distribution
