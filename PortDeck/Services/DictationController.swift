@@ -44,10 +44,42 @@ final class DictationController {
         }
     }
 
-    @MainActor
-    private final class StartupEventBuffer {
-        var isReady = false
-        var events: [RecognitionEvent] = []
+    private final class RecognitionEventQueue: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isReady = false
+        private var isDrainScheduled = false
+        private var events: [RecognitionEvent] = []
+
+        func enqueue(_ event: RecognitionEvent) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            events.append(event)
+            guard isReady else { return false }
+            if !isDrainScheduled {
+                isDrainScheduled = true
+                return true
+            }
+            return Thread.isMainThread
+        }
+
+        func markReady() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            isReady = true
+            guard !events.isEmpty, !isDrainScheduled else { return false }
+            isDrainScheduled = true
+            return true
+        }
+
+        func popNext() -> RecognitionEvent? {
+            lock.lock()
+            defer { lock.unlock() }
+            if events.isEmpty {
+                isDrainScheduled = false
+                return nil
+            }
+            return events.removeFirst()
+        }
     }
 
     private final class SessionInvalidationFlag: @unchecked Sendable {
@@ -222,16 +254,12 @@ final class DictationController {
 
         let invalidationFlag = SessionInvalidationFlag()
         installAudioObservers(for: id, invalidationFlag: invalidationFlag)
-        let startupBuffer = StartupEventBuffer()
+        let eventQueue = RecognitionEventQueue()
         do {
             let capture = try backend.startCapture { [weak self] event in
+                guard eventQueue.enqueue(event) else { return }
                 Self.runOnMainActor {
-                    guard let self else { return }
-                    if startupBuffer.isReady {
-                        self.handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
-                    } else {
-                        startupBuffer.events.append(event)
-                    }
+                    self?.drainRecognitionQueue(eventQueue, sessionID: id, invalidationFlag: invalidationFlag)
                 }
             }
             guard sessionID == id, !Task.isCancelled, !invalidationFlag.isInvalidated else {
@@ -241,11 +269,8 @@ final class DictationController {
             }
             activeCapture = capture
             isRecording = true
-            startupBuffer.isReady = true
-            let buffered = startupBuffer.events
-            startupBuffer.events.removeAll()
-            for event in buffered {
-                handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
+            if eventQueue.markReady() {
+                drainRecognitionQueue(eventQueue, sessionID: id, invalidationFlag: invalidationFlag)
             }
         } catch {
             guard sessionID == id else { return }
@@ -271,6 +296,16 @@ final class DictationController {
         isSceneActive = active
         if active {
             resumeAllSceneActiveContinuations()
+        }
+    }
+
+    private func drainRecognitionQueue(
+        _ queue: RecognitionEventQueue,
+        sessionID id: UUID,
+        invalidationFlag: SessionInvalidationFlag
+    ) {
+        while let event = queue.popNext() {
+            handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
         }
     }
 

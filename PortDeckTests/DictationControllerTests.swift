@@ -285,6 +285,31 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertNil(controller.transcript)
         XCTAssertNil(controller.errorMessage)
     }
+
+    func testOffMainOlderPartialDoesNotOverwriteNewerOnMainPartial() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+        let onEvent = harness.lastEventHandler
+        XCTAssertNotNil(onEvent)
+
+        // Deliver an older partial off-main (queuing a main-actor drain), then a newer partial on-main before the drain runs.
+        postOffMain {
+            onEvent?(DictationController.RecognitionEvent(spoken: "older", isFinal: false, errorDescription: nil))
+        }
+        harness.emit(spoken: "older and newer")
+
+        // Yield to let any queued main-actor drain task run.
+        await Task.yield()
+
+        XCTAssertEqual(controller.transcript, "older and newer")
+
+        controller.stop()
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
 }
 
 private func postOffMain(_ block: @escaping @Sendable () -> Void) {
@@ -303,6 +328,7 @@ private final class CaptureHarness {
     private(set) var stopCount = 0
     var onStart: (@MainActor (@escaping @Sendable (DictationController.RecognitionEvent) -> Void) throws -> Void)?
     private var lastOnEvent: (@Sendable (DictationController.RecognitionEvent) -> Void)?
+    var lastEventHandler: (@Sendable (DictationController.RecognitionEvent) -> Void)? { lastOnEvent }
 
     var backend: DictationController.Backend {
         DictationController.Backend(
