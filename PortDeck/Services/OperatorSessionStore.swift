@@ -10,9 +10,10 @@ struct OperatorSessionKeychain: Sendable {
 
     let client: any KeychainItemClient
     var service: String = Self.defaultService
+    var accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String
 
     func token(for key: String) throws -> String? {
-        var query = baseQuery(key)
+        var query = try baseQuery(key)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         let (status, item) = client.copyMatching(query)
@@ -26,7 +27,7 @@ struct OperatorSessionKeychain: Sendable {
 
     func setToken(_ token: String, for key: String) throws {
         let data = Data(token.utf8)
-        let query = baseQuery(key)
+        let query = try baseQuery(key)
         let updateStatus = client.update(query, attributes: [kSecValueData as String: data])
         if updateStatus == errSecSuccess { return }
         guard updateStatus == errSecItemNotFound else { throw CredentialStoreError.keychain(updateStatus) }
@@ -38,15 +39,19 @@ struct OperatorSessionKeychain: Sendable {
     }
 
     func removeToken(for key: String) throws {
-        let status = client.delete(baseQuery(key))
+        let status = client.delete(try baseQuery(key))
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw CredentialStoreError.keychain(status)
         }
     }
 
-    private func baseQuery(_ key: String) -> [String: Any] {
-        [
+    private func baseQuery(_ key: String) throws -> [String: Any] {
+        guard let accessGroup, !accessGroup.isEmpty else {
+            throw CredentialStoreError.missingAccessGroup
+        }
+        return [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: accessGroup,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecAttrSynchronizable as String: false

@@ -19,20 +19,49 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
     private(set) var calls: [Call] = []
     var failures: [Failure] = []
 
-    func seed(service: String, account: String, data: Data, synchronizable: Bool = true) {
-        items.append([kSecClass as String: kSecClassGenericPassword,
-                      kSecAttrService as String: service, kSecAttrAccount as String: account,
-                      kSecAttrSynchronizable as String: synchronizable, kSecValueData as String: data])
+    func seed(
+        service: String,
+        account: String,
+        data: Data,
+        synchronizable: Bool = true,
+        accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String
+    ) {
+        var item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: synchronizable,
+            kSecValueData as String: data
+        ]
+        if let accessGroup {
+            item[kSecAttrAccessGroup as String] = accessGroup
+        }
+        items.append(item)
     }
 
-    func attributes(service: String, account: String, synchronizable: Bool) -> [String: Any]? {
-        items.first { matches($0, query: [kSecAttrService as String: service,
-                                         kSecAttrAccount as String: account,
-                                         kSecAttrSynchronizable as String: synchronizable]) }
+    func attributes(
+        service: String,
+        account: String,
+        synchronizable: Bool,
+        accessGroup: String? = nil
+    ) -> [String: Any]? {
+        var query: [String: Any] = [
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: synchronizable
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return items.first { matches($0, query: query) }
     }
 
-    func data(account: String) -> Data? {
-        items.first { $0[kSecAttrAccount as String] as? String == account }?[kSecValueData as String] as? Data
+    func data(account: String, accessGroup: String? = nil) -> Data? {
+        var query: [String: Any] = [kSecAttrAccount as String: account]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return items.first { matches($0, query: query) }?[kSecValueData as String] as? Data
     }
 
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: Any?) {
@@ -86,7 +115,7 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
     }
 
     private func matches(_ item: [String: Any], query: [String: Any]) -> Bool {
-        [kSecClass, kSecAttrService, kSecAttrAccount, kSecAttrSynchronizable].allSatisfy { key in
+        [kSecClass, kSecAttrService, kSecAttrAccount, kSecAttrSynchronizable, kSecAttrAccessGroup].allSatisfy { key in
             guard let expected = query[key as String] as? NSObject else { return true }
             return (item[key as String] as? NSObject) == expected
         }

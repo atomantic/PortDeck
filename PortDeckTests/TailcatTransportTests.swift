@@ -64,6 +64,152 @@ final class TailcatTransportTests: XCTestCase {
         XCTAssertNotNil(keychain.data(account: "device-identity"))
     }
 
+    func testAccessGroupIsolatesCollidingSharedDraftsItemsAndFailsClosedWhenMissing() throws {
+        let keychain = InMemoryKeychainItemClient()
+        let service = "unit-tailcat-isolation"
+        let privateGroup = "TEAM.net.shadowpuppet.PortDeck"
+        let sharedGroup = "TEAM.net.shadowpuppet.PortDeck.shared-drafts"
+        let store = KeychainTailcatConnectionStore(
+            service: service,
+            keychain: keychain,
+            accessGroup: privateGroup,
+            makeIdentity: { "private-device-key" }
+        )
+        let id = UUID()
+        let poisonedConnection = try JSONEncoder().encode(
+            TailcatConnection(address: "tcPOISON-placeholder", origin: "http://127.0.0.1:5565", password: "poisoned")
+        )
+        let poisonedIdentity = Data("poisoned-device-key".utf8)
+        keychain.seed(service: service, account: id.uuidString, data: poisonedConnection, synchronizable: false, accessGroup: sharedGroup)
+        keychain.seed(service: service, account: "device-identity", data: poisonedIdentity, synchronizable: false, accessGroup: sharedGroup)
+
+        XCTAssertNil(try store.connection(for: id))
+        XCTAssertEqual(try store.devicePrivateKey(), "private-device-key")
+
+        let privateConnection = TailcatConnection(address: "tcPRIVATE-placeholder", origin: "http://127.0.0.1:5565", password: "private-password")
+        try store.setConnection(privateConnection, for: id)
+        XCTAssertEqual(try store.connection(for: id), privateConnection)
+        try store.removeConnection(for: id)
+        XCTAssertNil(try store.connection(for: id))
+
+        XCTAssertEqual(keychain.attributes(service: service, account: id.uuidString, synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisonedConnection)
+        XCTAssertEqual(keychain.attributes(service: service, account: "device-identity", synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisonedIdentity)
+        XCTAssertTrue(keychain.calls.allSatisfy { $0.query[kSecAttrAccessGroup as String] as? String == privateGroup })
+
+        for missing in [nil, ""] as [String?] {
+            let unconfiguredClient = InMemoryKeychainItemClient()
+            let unconfigured = KeychainTailcatConnectionStore(service: service, keychain: unconfiguredClient, accessGroup: missing, makeIdentity: { "unused" })
+            XCTAssertThrowsError(try unconfigured.connection(for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.setConnection(privateConnection, for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.removeConnection(for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.devicePrivateKey()) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertTrue(unconfiguredClient.calls.isEmpty)
+        }
+    }
+
+    func testNativeTailcatAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
+        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
+        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
+        let service = "net.shadowpuppet.PortDeck.tailcat-isolation-test.\(UUID().uuidString)"
+        let client = SystemKeychainItemClient()
+        let probe = client.copyMatching([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: privateGroup,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: false,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ])
+        if probe.status == errSecMissingEntitlement {
+            throw XCTSkip("Native Tailcat Keychain coverage requires an ad hoc signed simulator host.")
+        }
+        XCTAssertEqual(probe.status, errSecItemNotFound)
+
+        let id = UUID()
+        let legacyID = UUID()
+        let poisonedConnection = try JSONEncoder().encode(
+            TailcatConnection(address: "tcPOISON-placeholder", origin: "http://127.0.0.1:5565", password: "poisoned")
+        )
+        let poisonedIdentity = Data("poisoned-device-key".utf8)
+        let legacyConnection = TailcatConnection(address: "tcLEGACY-placeholder", origin: "http://127.0.0.1:5565", password: "legacy-password")
+
+        let draftConnectionQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: id.uuidString,
+            kSecAttrSynchronizable as String: false
+        ]
+        var draftConnectionInsert = draftConnectionQuery
+        draftConnectionInsert[kSecValueData as String] = poisonedConnection
+        draftConnectionInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        XCTAssertEqual(client.add(draftConnectionInsert), errSecSuccess)
+
+        let draftIdentityQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "device-identity",
+            kSecAttrSynchronizable as String: false
+        ]
+        var draftIdentityInsert = draftIdentityQuery
+        draftIdentityInsert[kSecValueData as String] = poisonedIdentity
+        draftIdentityInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        XCTAssertEqual(client.add(draftIdentityInsert), errSecSuccess)
+
+        XCTAssertEqual(client.add([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: legacyID.uuidString,
+            kSecAttrSynchronizable as String: false,
+            kSecValueData as String: try JSONEncoder().encode(legacyConnection),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]), errSecSuccess)
+
+        let privateScope: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: privateGroup,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: false
+        ]
+        defer {
+            _ = client.delete(draftConnectionQuery)
+            _ = client.delete(draftIdentityQuery)
+            _ = client.delete(privateScope)
+        }
+
+        let store = KeychainTailcatConnectionStore(service: service, makeIdentity: { "native-private-device-key" })
+        XCTAssertEqual(try store.connection(for: legacyID), legacyConnection)
+        var updatedLegacy = legacyConnection
+        updatedLegacy.password = "legacy-updated"
+        try store.setConnection(updatedLegacy, for: legacyID)
+        XCTAssertEqual(try store.connection(for: legacyID), updatedLegacy)
+
+        XCTAssertNil(try store.connection(for: id))
+        XCTAssertEqual(try store.devicePrivateKey(), "native-private-device-key")
+        let privateConnection = TailcatConnection(address: "tcPRIVATE-placeholder", origin: "http://127.0.0.1:5565", password: "private-password")
+        try store.setConnection(privateConnection, for: id)
+        XCTAssertEqual(try store.connection(for: id), privateConnection)
+        try store.removeConnection(for: id)
+
+        for (query, expected) in [(draftConnectionQuery, poisonedConnection), (draftIdentityQuery, poisonedIdentity)] {
+            var read = query
+            read[kSecReturnData as String] = true
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            let result = client.copyMatching(read)
+            XCTAssertEqual(result.status, errSecSuccess)
+            XCTAssertEqual(result.item as? Data, expected)
+        }
+    }
+
     func testInaccessibleIdentityIsNotRegenerated() throws {
         let keychain = InMemoryKeychainItemClient()
         keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]

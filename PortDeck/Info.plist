@@ -4,6 +4,8 @@
 <dict>
 	<key>DraftAccessGroup</key>
 	<string>$(AppIdentifierPrefix)net.shadowpuppet.PortDeck.shared-drafts</string>
+	<key>PrivateKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>PortOS uses the microphone for on-device dictation. Only recognized text is sent to your selected self-managed PortOS instance.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

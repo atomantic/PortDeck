@@ -274,6 +274,132 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         XCTAssertNotNil(client.data(account: "fleet-index-v1"))
     }
 
+    func testAccessGroupIsolatesCollidingSharedDraftsItemsAndFailsClosedWhenMissing() throws {
+        let client = InMemoryKeychainItemClient()
+        let privateGroup = "TEAM.net.shadowpuppet.PortDeck"
+        let sharedGroup = "TEAM.net.shadowpuppet.PortDeck.shared-drafts"
+        let store = ICloudFleetSyncStore(service: service, keychain: client, accessGroup: privateGroup)
+        let profile = SyncedInstanceProfile(instance: makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 100)))
+        let poisonedProfileData = Data(legacyJSON(id: profile.localID.uuidString).utf8)
+        let poisonedLegacyIndexData = Data("[\(legacyJSON(id: UUID().uuidString))]".utf8)
+        client.seed(service: service, account: profile.localID.uuidString, data: poisonedProfileData, synchronizable: true, accessGroup: sharedGroup)
+        client.seed(service: service, account: "fleet-index-v1", data: poisonedLegacyIndexData, synchronizable: true, accessGroup: sharedGroup)
+
+        XCTAssertTrue(try store.loadProfiles().isEmpty)
+        try store.saveProfiles([profile])
+        XCTAssertEqual(try store.loadProfiles(), [profile])
+        XCTAssertEqual(client.attributes(service: service, account: profile.localID.uuidString, synchronizable: true, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisonedProfileData)
+        XCTAssertEqual(client.attributes(service: service, account: "fleet-index-v1", synchronizable: true, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisonedLegacyIndexData)
+        XCTAssertTrue(client.calls.allSatisfy { $0.query[kSecAttrAccessGroup as String] as? String == privateGroup })
+
+        for missing in [nil, ""] as [String?] {
+            let unconfiguredClient = InMemoryKeychainItemClient()
+            let unconfigured = ICloudFleetSyncStore(service: service, keychain: unconfiguredClient, accessGroup: missing)
+            XCTAssertThrowsError(try unconfigured.loadProfiles()) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.saveProfiles([profile])) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertTrue(unconfiguredClient.calls.isEmpty)
+        }
+    }
+
+    func testNativeFleetSyncAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
+        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
+        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
+        let uniqueService = "ICloudFleetSyncStoreTests.\(UUID().uuidString)"
+        let client = SystemKeychainItemClient()
+        let probe = client.copyMatching([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: privateGroup,
+            kSecAttrService as String: uniqueService,
+            kSecAttrSynchronizable as String: true,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ])
+        if probe.status == errSecMissingEntitlement {
+            throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
+        }
+        XCTAssertEqual(probe.status, errSecItemNotFound)
+
+        let collidingProfile = SyncedInstanceProfile(instance: makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 200), label: "Private"))
+        let legacyProfile = SyncedInstanceProfile(instance: makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 100), label: "Legacy"))
+        let poisonedProfileData = Data(legacyJSON(id: collidingProfile.localID.uuidString).utf8)
+        let poisonedLegacyIndexData = Data("[\(legacyJSON(id: UUID().uuidString))]".utf8)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+
+        let draftProfileQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: uniqueService,
+            kSecAttrAccount as String: collidingProfile.localID.uuidString,
+            kSecAttrSynchronizable as String: true
+        ]
+        var draftProfileInsert = draftProfileQuery
+        draftProfileInsert[kSecValueData as String] = poisonedProfileData
+        draftProfileInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        XCTAssertEqual(client.add(draftProfileInsert), errSecSuccess)
+
+        let draftIndexQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: uniqueService,
+            kSecAttrAccount as String: "fleet-index-v1",
+            kSecAttrSynchronizable as String: true
+        ]
+        var draftIndexInsert = draftIndexQuery
+        draftIndexInsert[kSecValueData as String] = poisonedLegacyIndexData
+        draftIndexInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        XCTAssertEqual(client.add(draftIndexInsert), errSecSuccess)
+
+        XCTAssertEqual(client.add([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: uniqueService,
+            kSecAttrAccount as String: legacyProfile.localID.uuidString,
+            kSecAttrSynchronizable as String: true,
+            kSecValueData as String: try encoder.encode(legacyProfile),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]), errSecSuccess)
+
+        let privateScope: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: privateGroup,
+            kSecAttrService as String: uniqueService,
+            kSecAttrSynchronizable as String: true
+        ]
+        defer {
+            _ = client.delete(draftProfileQuery)
+            _ = client.delete(draftIndexQuery)
+            _ = client.delete(privateScope)
+        }
+
+        let store = ICloudFleetSyncStore(service: uniqueService)
+        let loadedBefore = try store.loadProfiles()
+        XCTAssertEqual(loadedBefore.map(\.localID), [legacyProfile.localID])
+
+        let updatedLegacy = SyncedInstanceProfile(instance: makeInstance(
+            localID: legacyProfile.localID,
+            updatedAt: Date(timeIntervalSinceReferenceDate: 300),
+            label: "Legacy Updated"
+        ))
+        try store.saveProfiles([updatedLegacy, collidingProfile])
+        let loadedAfter = Dictionary(uniqueKeysWithValues: try store.loadProfiles().map { ($0.localID, $0) })
+        XCTAssertEqual(loadedAfter.count, 2)
+        XCTAssertEqual(loadedAfter[legacyProfile.localID]?.localLabel, "Legacy Updated")
+        XCTAssertEqual(loadedAfter[collidingProfile.localID]?.localLabel, "Private")
+
+        for (query, expected) in [(draftProfileQuery, poisonedProfileData), (draftIndexQuery, poisonedLegacyIndexData)] {
+            var read = query
+            read[kSecReturnData as String] = true
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            let result = client.copyMatching(read)
+            XCTAssertEqual(result.status, errSecSuccess)
+            XCTAssertEqual(result.item as? Data, expected)
+        }
+    }
+
     private func makeStore(_ keychain: InMemoryKeychainItemClient) -> ICloudFleetSyncStore {
         ICloudFleetSyncStore(service: service, keychain: keychain)
     }
