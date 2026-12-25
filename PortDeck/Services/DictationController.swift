@@ -8,7 +8,8 @@ import Speech
 final class DictationController {
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private(set) var audioEngine = AVAudioEngine()
+    @ObservationIgnored private var sceneActiveContinuations: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var audioEngine: AVAudioEngine?
     private let recognizer = SFSpeechRecognizer(locale: .current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -63,6 +64,7 @@ final class DictationController {
             return
         }
 
+        await waitUntilSceneActive(sessionID: id)
         guard isSceneActive, sessionID == id, !Task.isCancelled else { return }
 
         do {
@@ -77,7 +79,9 @@ final class DictationController {
             request.requiresOnDeviceRecognition = true
             self.request = request
 
-            let input = audioEngine.inputNode
+            let engine = AVAudioEngine()
+            audioEngine = engine
+            let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0 else {
                 errorMessage = "No microphone input is available."
@@ -88,8 +92,8 @@ final class DictationController {
                 request?.append(buffer)
             }
             hasInputTap = true
-            audioEngine.prepare()
-            try audioEngine.start()
+            engine.prepare()
+            try engine.start()
             isRecording = true
 
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
@@ -114,10 +118,15 @@ final class DictationController {
     func stop() {
         // Invalidate both suspended permission prompts and late recognition callbacks.
         sessionID = nil
-        removeAudioObservers()
-        if audioEngine.isRunning { audioEngine.stop() }
-        if hasInputTap {
-            audioEngine.inputNode.removeTap(onBus: 0)
+        resumeSceneActiveContinuations()
+        if let engine = audioEngine {
+            if engine.isRunning { engine.stop() }
+            if hasInputTap {
+                engine.inputNode.removeTap(onBus: 0)
+                hasInputTap = false
+            }
+            audioEngine = nil
+        } else {
             hasInputTap = false
         }
         request?.endAudio()
@@ -129,15 +138,20 @@ final class DictationController {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             audioSessionActive = false
         }
+        removeAudioObservers()
     }
 
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
+        if active {
+            resumeSceneActiveContinuations()
+        }
     }
 
     @discardableResult
     func activateRecordingSession(initialText: String = "") -> UUID {
         let id = resetForNewSession(initialText: initialText)
+        audioEngine = AVAudioEngine()
         installAudioObservers(for: id)
         isRecording = true
         return id
@@ -151,8 +165,9 @@ final class DictationController {
     func handleMediaServicesReset(for id: UUID) {
         guard sessionID == id else { return }
         stop()
-        audioEngine = AVAudioEngine()
     }
+
+    var hasActiveAudioEngine: Bool { audioEngine != nil }
 
     func handleRecognitionUpdate(sessionID id: UUID, spoken: String?, isFinal: Bool, errorDescription: String?) {
         guard sessionID == id else { return }
@@ -174,6 +189,31 @@ final class DictationController {
         transcript = nil
         self.initialText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         return id
+    }
+
+    private func waitUntilSceneActive(sessionID id: UUID) async {
+        guard !isSceneActive, sessionID == id, !Task.isCancelled else { return }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if isSceneActive || sessionID != id || Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    sceneActiveContinuations.append(continuation)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resumeSceneActiveContinuations()
+            }
+        }
+    }
+
+    private func resumeSceneActiveContinuations() {
+        let pending = sceneActiveContinuations
+        sceneActiveContinuations.removeAll()
+        for continuation in pending {
+            continuation.resume()
+        }
     }
 
     private func installAudioObservers(for id: UUID) {

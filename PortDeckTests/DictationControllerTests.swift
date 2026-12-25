@@ -50,14 +50,14 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
-    func testMediaServicesResetStopsRecordingReplacesAudioEngineAndBlocksLateTranscriptUpdates() {
+    func testMediaServicesResetStopsRecordingDiscardsAudioEngineAndBlocksLateTranscriptUpdates() {
         let center = TrackingNotificationCenter()
         let controller = DictationController(notificationCenter: center)
-        let originalEngineID = ObjectIdentifier(controller.audioEngine)
         let sessionID = controller.activateRecordingSession()
 
         controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "initial words", isFinal: false, errorDescription: nil)
         XCTAssertTrue(controller.isRecording)
+        XCTAssertTrue(controller.hasActiveAudioEngine)
         XCTAssertEqual(controller.transcript, "initial words")
         XCTAssertEqual(center.activeObserverCount, 2)
 
@@ -65,8 +65,8 @@ final class DictationControllerTests: XCTestCase {
 
         XCTAssertFalse(controller.isRecording)
         XCTAssertFalse(controller.isStarting)
+        XCTAssertFalse(controller.hasActiveAudioEngine)
         XCTAssertEqual(center.activeObserverCount, 0)
-        XCTAssertNotEqual(ObjectIdentifier(controller.audioEngine), originalEngineID)
 
         controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late after reset", isFinal: false, errorDescription: nil)
         XCTAssertEqual(controller.transcript, "initial words")
@@ -77,19 +77,19 @@ final class DictationControllerTests: XCTestCase {
         let controller = DictationController(notificationCenter: center)
         let oldSessionID = controller.activateRecordingSession()
         let replacementSessionID = controller.activateRecordingSession()
-        let replacementEngineID = ObjectIdentifier(controller.audioEngine)
 
         controller.handleAudioInterruptionBegan(for: oldSessionID)
         controller.handleMediaServicesReset(for: oldSessionID)
 
         XCTAssertTrue(controller.isRecording)
+        XCTAssertTrue(controller.hasActiveAudioEngine)
         XCTAssertEqual(center.activeObserverCount, 2)
-        XCTAssertEqual(ObjectIdentifier(controller.audioEngine), replacementEngineID)
 
         controller.handleRecognitionUpdate(sessionID: replacementSessionID, spoken: "replacement", isFinal: false, errorDescription: nil)
         XCTAssertEqual(controller.transcript, "replacement")
 
         controller.stop()
+        XCTAssertFalse(controller.hasActiveAudioEngine)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
@@ -119,6 +119,8 @@ final class DictationControllerTests: XCTestCase {
         let center = TrackingNotificationCenter()
         let controller = DictationController(notificationCenter: center)
         let sessionID = controller.activateRecordingSession()
+        let stopped = expectation(description: "Background audio interruption stops recording and removes observers")
+        center.onObserversDrained = { stopped.fulfill() }
 
         await Task.detached {
             center.post(
@@ -128,12 +130,10 @@ final class DictationControllerTests: XCTestCase {
             )
         }.value
 
-        // Allow the MainActor hop scheduled from the background thread to run.
-        for _ in 0..<20 where controller.isRecording {
-            await Task.yield()
-        }
+        await fulfillment(of: [stopped], timeout: 2.0)
 
         XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.hasActiveAudioEngine)
         XCTAssertEqual(center.activeObserverCount, 0)
 
         controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late from bg", isFinal: false, errorDescription: nil)
@@ -144,6 +144,20 @@ final class DictationControllerTests: XCTestCase {
 private final class TrackingNotificationCenter: NotificationCenter, @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: Set<ObjectIdentifier> = []
+    private var drainedHandler: (@Sendable () -> Void)?
+
+    var onObserversDrained: (@Sendable () -> Void)? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return drainedHandler
+        }
+        set {
+            lock.lock()
+            drainedHandler = newValue
+            lock.unlock()
+        }
+    }
 
     var activeObserverCount: Int {
         lock.lock()
@@ -165,11 +179,17 @@ private final class TrackingNotificationCenter: NotificationCenter, @unchecked S
     }
 
     override func removeObserver(_ observer: Any) {
+        var drainedCallback: (@Sendable () -> Void)?
         if let object = observer as AnyObject? {
             lock.lock()
-            tokens.remove(ObjectIdentifier(object))
+            let removed = tokens.remove(ObjectIdentifier(object)) != nil
+            if removed, tokens.isEmpty {
+                drainedCallback = drainedHandler
+                drainedHandler = nil
+            }
             lock.unlock()
         }
         super.removeObserver(observer)
+        drainedCallback?()
     }
 }
