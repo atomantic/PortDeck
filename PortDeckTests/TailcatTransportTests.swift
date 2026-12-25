@@ -482,7 +482,8 @@ extension TailcatTransportTests {
 
     func testRetiringAProfileNeverClosesTheTunnelOfItsNewPairing() async throws {
         let factory = SequencedTailcatFactory()
-        let store = KeychainTailcatConnectionStore(keychain: InMemoryKeychainItemClient(), makeIdentity: { "unit-private-key" })
+        let keychain = InMemoryKeychainItemClient()
+        let store = KeychainTailcatConnectionStore(keychain: keychain, makeIdentity: { "unit-private-key" })
         let pool = TailcatTunnelPool(store: store, factory: factory)
         let id = UUID()
         let url = TailcatEndpoint.make(profileID: id)
@@ -493,11 +494,15 @@ extension TailcatTransportTests {
         let (started, didStart) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
 
+        defer { release.finish() }
+
         let retiring = Task {
             await pool.retire(id, previous: pairing) {
                 didStart.finish()
                 for await _ in released {}
             }
+            // A revocation that never runs must fail the assertions, not hang them.
+            didStart.finish()
         }
         for await _ in started {}
         // Other callers cannot use the removed pairing while its logout is in flight.
@@ -511,8 +516,13 @@ extension TailcatTransportTests {
         // A revocation that starts only after re-pairing gets its own tunnel too.
         await pool.retire(id, previous: pairing) {}
         XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
+
+        // An unreadable pairing is not an absent one.
+        keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]
+        await pool.retire(id, previous: pairing) {}
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1, 1])
         await pool.disconnectAll()
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1])
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1, 1])
     }
 
     /// A removable Tailcat profile with a session, recording logout and tunnel close.

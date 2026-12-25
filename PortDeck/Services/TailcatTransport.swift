@@ -130,8 +130,9 @@ actor TailcatTunnelPool {
     /// so a re-paired profile gets its own tunnel, which this never closes.
     func retire(_ profileID: UUID, previous: TailcatConnection?, revoke: (@Sendable () async -> Void)?) async {
         var tunnel: (any TailcatLocalTunnel)?
-        // Take the pooled tunnel before suspending, unless the profile was paired again.
-        if drafts[profileID] == nil, (try? store.connection(for: profileID)) == nil,
+        // Take the pooled tunnel before suspending, but only once the store confirms
+        // the profile was not paired again. An unreadable store confirms nothing.
+        if drafts[profileID] == nil, case .success(.none) = Result(catching: { try store.connection(for: profileID) }),
            let open = tunnels.removeValue(forKey: profileID) {
             if open.0 == previous { tunnel = open.1 } else { open.1.close() }
         }
