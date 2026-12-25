@@ -4,8 +4,8 @@ struct AddFederationPeerView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     let instance: PortOSInstance
-    /// Receives a warning when the peer was created but making it mutual failed.
-    let onAdded: (String?) -> Void
+    /// Receives the new peer's ID and a warning when the peer was created but making it mutual failed.
+    let onAdded: (_ peerID: String, _ mutualWarning: String?) -> Void
 
     @State private var name = ""
     @State private var address = ""
@@ -87,7 +87,7 @@ struct AddFederationPeerView: View {
                 password: currentPassword,
                 instanceName: instance.displayName
             )
-            onAdded(result.mutualWarning)
+            onAdded(result.peer.id, result.mutualWarning)
             dismiss()
         } catch {
             errorMessage = error.portOSDescription(instanceName: instance.displayName)

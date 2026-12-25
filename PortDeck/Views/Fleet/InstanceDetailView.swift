@@ -17,7 +17,8 @@ struct InstanceDetailView: View {
     @State private var busyPeerID: String?
     @State private var message: String?
     /// Kept apart from `message`, which refresh clears, so the warning stays visible after the sheet closes.
-    @State private var peerNotice: String?
+    /// Tied to its peer so retrying or removing that peer clears it.
+    @State private var peerNotice: (peerID: String, text: String)?
     @State private var isRemoving = false
     @State private var removalError: String?
     @State private var removalFailureCount = 0
@@ -73,7 +74,7 @@ struct InstanceDetailView: View {
                             .id("fleetRemovalError")
                     }
                     if let message { InlineMessage(text: message, kind: .error) }
-                    if let peerNotice { InlineMessage(text: peerNotice, kind: .error) }
+                    if let peerNotice { InlineMessage(text: peerNotice.text, kind: .error) }
                     companionTools
                     connectionPanel
                     remoteDesktopPanel
@@ -111,8 +112,8 @@ struct InstanceDetailView: View {
             }
         }
         .sheet(isPresented: $showingAddPeer) {
-            AddFederationPeerView(instance: instance) { warning in
-                peerNotice = warning
+            AddFederationPeerView(instance: instance) { peerID, warning in
+                peerNotice = warning.map { (peerID: peerID, text: $0) }
                 refreshID = UUID()
             }
         }
@@ -407,7 +408,9 @@ struct InstanceDetailView: View {
             switch operation {
             case .probe: _ = try await appState.api.probe(peerID: peer.id, baseURL: baseURL, password: password)
             case .sync: _ = try await appState.api.sync(peerID: peer.id, baseURL: baseURL, password: password)
-            case .connect: _ = try await appState.api.connect(peerID: peer.id, baseURL: baseURL, password: password)
+            case .connect:
+                let connected = try await appState.api.connect(peerID: peer.id, baseURL: baseURL, password: password)
+                if connected.status == "online", peerNotice?.peerID == peer.id { peerNotice = nil }
             }
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {
@@ -446,6 +449,7 @@ struct InstanceDetailView: View {
         do {
             let password = try appState.credentials.password(for: instance.localID)
             _ = try await appState.api.removePeer(peerID: peer.id, baseURL: baseURL, password: password)
+            if peerNotice?.peerID == peer.id { peerNotice = nil }
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {
             message = error.portOSDescription(instanceName: instance.displayName)
