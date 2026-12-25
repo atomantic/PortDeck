@@ -75,33 +75,42 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def project_base_settings(text: str) -> str:
-    """Return the direct child lines of the project-level settings.base mapping (no YAML parser)."""
-    lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
-    if start is None:
+    """Return the direct child lines of the root settings.base mapping (no YAML parser)."""
+
+    def indent(line: str) -> int:
+        return len(line) - len(line.lstrip(" "))
+
+    lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    root = next((i for i, line in enumerate(lines) if re.match(r"""^["']?settings["']?:\s*(#.*)?$""", line)), None)
+    if root is None:
         return ""
-    base_indent = None
-    child_indent = None
-    body: list[str] = []
-    for line in lines[start + 1 :]:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if base_indent is None:
-            if indent == 0:
-                break
-            match = re.match(r"^( +)base:\s*(#.*)?$", line)
-            if match:
-                base_indent = len(match.group(1))
-            continue
-        if indent <= base_indent:
+    settings: list[str] = []
+    for line in lines[root + 1 :]:
+        if indent(line) == 0:
             break
-        if child_indent is None:
-            child_indent = indent
-        if indent == child_indent:
-            body.append(line)
-    return "\n".join(body)
+        settings.append(line)
+    if not settings:
+        return ""
+    child = indent(settings[0])
+    base = next(
+        (
+            i
+            for i, line in enumerate(settings)
+            if indent(line) == child and re.match(r"""^\s*["']?base["']?:\s*(#.*)?$""", line)
+        ),
+        None,
+    )
+    if base is None:
+        return ""
+    section: list[str] = []
+    for line in settings[base + 1 :]:
+        if indent(line) <= child:
+            break
+        section.append(line)
+    if not section:
+        return ""
+    grandchild = indent(section[0])
+    return "\n".join(line for line in section if indent(line) == grandchild)
 
 
 def read_marketing_version() -> str:

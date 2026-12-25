@@ -230,6 +230,22 @@ class MarketingVersionTests(unittest.TestCase):
         )
         self.assertEqual(listing.read_marketing_version(), "1.1.0")
 
+    def test_base_must_be_a_direct_child_of_root_settings(self) -> None:
+        self.project.write_text(
+            'settings:\n  configs:\n    base:\n      MARKETING_VERSION: "9.9.9"\n'
+            '  base:\n    MARKETING_VERSION: "1.1.0"\n'
+        )
+        self.assertEqual(listing.read_marketing_version(), "1.1.0")
+
+    def test_quoted_root_and_base_keys_are_accepted(self) -> None:
+        self.project.write_text('"settings":\n  "base":\n    MARKETING_VERSION: "1.1.0"\n')
+        self.assertEqual(listing.read_marketing_version(), "1.1.0")
+
+    def test_flow_mapping_fails_closed(self) -> None:
+        self.project.write_text('settings: {base: {MARKETING_VERSION: "1.1.0"}}\n')
+        with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
+            listing.read_marketing_version()
+
     def test_target_only_setting_is_not_used(self) -> None:
         self.project.write_text('targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n')
         with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
