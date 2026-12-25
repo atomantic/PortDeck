@@ -8,7 +8,7 @@ PortDeck is the pocket control surface for a user's private PortOS fleet. The ph
 - choosing exactly where a capture or action runs;
 - accepting fast typed or dictated input;
 - exposing small, safe native forms for PortOS actions;
-- prompting future MeatSpace POST work.
+- offering phone-first MeatSpace POST multiplication practice with an optional local reminder.
 
 The server remains authoritative for federation, action definitions, Brain data, Daily Logs, and POST progress. PortDeck stores connection metadata, the active-target preference, and credentials—not a competing copy of PortOS content. Those connection profiles and credentials are local by default and may be synchronized through iCloud Keychain only when the user opts in.
 
@@ -16,9 +16,15 @@ The server remains authoritative for federation, action definitions, Brain data,
 
 | Surface | Job | Source of truth |
 | --- | --- | --- |
-| Fleet | Connect, identify, select, and manage PortOS instances and federation peers | SwiftData profiles + `/api/system/health` + `/api/instances` |
+| Fleet | Connect, identify, select, and manage PortOS instances and federation peers; open companion tools | SwiftData profiles + `/api/system/health` + `/api/instances` |
 | Remote Desktop | View and control one configured machine without exposing another client credential | `/api/remote-desktop/*` + short-lived noVNC/RFB bridge |
+| Review Hub | Triage and snooze an instance's review items | `/api/review/queue*` |
+| POST Practice | Phone-first multiplication drills, a 30-day count, and an optional daily reminder | `/api/meatspace/post/*` + local notifications |
+| Media Jobs | Monitor an instance's media job queue | `/api/media-jobs/*` |
 | Capture | Send text or device-transcribed speech to Brain or Daily Log | `/api/palette/action/*` + `/api/brain/daily-log/*` |
+| Brain Review | Resolve Brain inbox items that need review | `/api/brain/inbox*` |
+| Daily Log History | Browse dated journal entries and append to an existing day | `/api/brain/daily-log*` |
+| Share to Brain | Stage a shared link or text as a protected draft, then send it on confirmation | Keychain draft from the Share extension + `/api/brain/capture` from the app |
 | Tasks | Queue a user task on one profile, optionally pinned to one assignable federated runner | `/api/instances/assignable` + `/api/cos/tasks` |
 | Actions | Render and invoke the current palette-safe server capability set | `/api/palette/manifest` |
 | Settings | Control optional iCloud sync and explain transport, privacy, and project identity | Local preference + iCloud Keychain |
@@ -32,8 +38,9 @@ capability to the existing PortOS remote ingress on 5565. It uses an embedded Go
 library and authenticated local proxy for API and remote-desktop traffic. Those
 pairings, passwords, and the phone's stable client identity remain device-only;
 they are excluded from fleet sync. Existing direct HTTP/HTTPS profiles follow
-the lifecycle below. The first Tailcat release is an app-scoped prototype;
-server-side device admission/revocation is tracked separately.
+the lifecycle below. The first Tailcat release is an app-scoped prototype.
+Device approval and revocation are set on the PortOS instance, not on the phone;
+see [TAILCAT.md](TAILCAT.md) for what each server version supports.
 
 1. Normalize the user-entered HTTP/HTTPS endpoint and default it to port 5555.
 2. Call public `GET /api/system/health` without credentials.

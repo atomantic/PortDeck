@@ -6,13 +6,14 @@ embeds the upstream Go library, including WireGuard and NAT traversal. Each flee
 profile chooses its own connection: existing HTTP/HTTPS profiles continue using
 their existing network; Tailcat profiles use the private transport below.
 
-The transport can forward WebSockets, but the Tailcat viewer remains disabled
-unless `/api/remote-desktop/status` explicitly reports
-`tailcatIngressSupported: true`. The server work is tracked in
-[PortOS #13634](https://github.com/atomantic/PortOS/issues/13634).
-Existing servers serve REST/HTML on 5565 without
-mounting the remote-desktop WebSocket broker there. The companion capability is
-additive and absent means unsupported; direct viewers retain their existing behavior.
+The transport can forward WebSockets. The Tailcat viewer opens only when
+`/api/remote-desktop/status` reports both `available: true` and
+`tailcatIngressSupported: true`. PortOS added the remote-desktop WebSocket
+support on the 5565 ingress in [PortOS #13634](https://github.com/atomantic/PortOS/issues/13634),
+which shipped in PortOS PR #13647. The capability is additive: an absent
+`tailcatIngressSupported` means unsupported. Older PortOS servers do not mount
+the remote-desktop WebSocket broker on 5565, so PortDeck does not open a Tailcat
+viewer on them. Direct viewers keep their existing behavior.
 
 This is app-scoped connectivity. It does not install an iOS VPN profile, change
 system routes, provide an exit node, or connect unrelated applications. The Go
@@ -92,14 +93,22 @@ PortOS already manages capability-based Tailcat serve/forward processes and mark
 5565 ingress traffic as remote. That remote-authority boundary remains essential:
 a loopback hop must not acquire local host-control privileges.
 
-The inspected managed listener does **not** yet maintain a per-device allowlist or
-offer device revocation. Those capabilities are tracked in
-[PortOS #13624](https://github.com/atomantic/PortOS/issues/13624). Until that lands,
-the prototype relies on the privately exchanged capability plus the instance
-password. Showing/copying a phone public key does not itself enroll or approve it.
-Removing a profile does not revoke a stolen copy of its secrets remotely; manage
-access on the server. Owner-approved device keys and active-session revocation
-must be validated before describing this as a complete security replacement.
+PortOS device approval for managed Tailcat serve shipped in
+[PortOS #13624](https://github.com/atomantic/PortOS/issues/13624) (PortOS PR #13632).
+An operator adds each phone's public `nodekey:` under **Tailcat serve → Device
+access**. Enforcement is off until the operator selects **Enable device
+enforcement**. While it is off, anyone holding the full address can reconnect,
+including a revoked device. With enforcement on, only approved keys are admitted,
+and revoking the last approved key suspends serving. Changing the admitted set or
+enforcement restarts the listener and disconnects current sessions. Listeners
+that predate this change stay in capability-only mode until an operator changes
+them.
+
+- Showing or copying a phone public key does not approve it. An operator must add it on the server.
+- Removing a profile in PortDeck deletes the local pairing and asks PortOS to end this phone's operator session. It does not revoke the device key or the address. Revoke the device on the server.
+- If the full address may have been exposed, turn on device enforcement and remove the device on the server. Pairing again does not invalidate the old address. Have the server issue a new address, then pair with that one.
+- The instance password still applies to Tailcat profiles.
+- Check enforcement on each server before relying on device approval.
 
 Tailcat is experimental and its API/wire format can change. The bridge pins
 **v0.7.0** and the mobile toolchain in `Native/TailcatBridge/go.mod`/`go.sum`.

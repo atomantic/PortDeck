@@ -128,11 +128,10 @@ Run the screenshot publishing regression tests without simulators or Apple crede
 
 ## Deferred server-dependent layers
 
-- MeatSpace POST recommendations, sessions, training prompts, and progress views
+- Full MeatSpace POST modules: configuration, recommendations, non-multiplication training and testing sessions, and stats beyond the practice-entry count. Multiplication drills, the 30-day count, and local reminders already work (see [What works now](#what-works-now)).
+- Server push notifications for POST reminders. Local reminders already work.
 - Cross-instance POST progress reconciliation through the planned iCloud JSON import contract
-- Push/reminder plumbing for POST training
 - Direct audio upload once PortOS exposes a companion audio-ingest contract
-- A future per-device PortOS token if the current single-password posture proves insufficient
 
 ## Deployment
 
