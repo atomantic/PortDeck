@@ -349,6 +349,9 @@ struct InstanceDetailView: View {
             let result = try await check.run(api: appState.api, credentials: appState.credentials)
             guard check.isCurrent else { return }
             topology = result.topology
+            // Drop warnings for peers another client removed; a failed refresh keeps them.
+            let livePeerIDs = Set(result.topology.peers.map(\.id))
+            peerNotices = peerNotices.filter { livePeerIDs.contains($0.key) }
             try modelContext.save()
             await refreshRemoteDesktop(check: check, password: result.password)
         } catch is CancellationError {
