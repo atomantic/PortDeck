@@ -27,10 +27,22 @@ enum FleetInstanceRemoval: Sendable {
         }
     }
 
+    /// Revokes the removed profile's session without blocking the caller. A Tailcat
+    /// session is only reachable through its tunnel, which closes after the attempt.
     @MainActor
-    func disconnectAfterPersistence() {
-        if case let .devicePairing(id, pool, _) = self {
-            Task { await pool.disconnect(id) }
+    func revokeAfterPersistence(baseURL: URL?, token: String?, api: PortOSAPIClient) {
+        switch self {
+        case .directCredential:
+            if let baseURL { api.revokeSession(baseURL: baseURL, token: token) }
+        case let .devicePairing(id, pool, previous):
+            let generation = pool.endPairing(for: id)
+            Task {
+                var logout: (@Sendable () async -> Void)?
+                if let baseURL, let token {
+                    logout = { await api.revokeSession(baseURL: baseURL, token: token)?.value }
+                }
+                await pool.retire(id, generation: generation, previous: previous, revoke: logout)
+            }
         }
     }
 
