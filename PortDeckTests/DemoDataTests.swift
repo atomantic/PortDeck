@@ -54,6 +54,25 @@ final class DemoDataTests: XCTestCase {
         XCTAssertEqual(task, CreatedTask(id: "demo-task-001", status: "pending"))
     }
 
+    func testDictatedCaptureAppearsInTheDemoDailyLogDay() async throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://atlas-studio.demo.ts.net:5555"))
+        let client = PortOSAPIClient(transport: DemoHTTPTransport())
+        let instance = PortOSInstance(baseURL: baseURL, health: PortOSHealth(
+            status: "ok", hostname: "atlas-studio", instanceID: "portos-atlas", name: "Atlas Studio", authRequired: false
+        ))
+        let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 7, day: 16, hour: 12)))
+        let composer = CaptureComposerModel()
+        composer.text = "Dictated during the offline demo."
+        composer.usedDictation = true
+
+        await composer.submit(to: instance, destination: .dailyLog, date: date,
+                              api: client, credentials: DemoCredentialStore())
+        let day = try await client.dailyLogDay("2026-07-16", baseURL: baseURL, password: nil)
+
+        XCTAssertEqual(composer.message?.1, .success)
+        XCTAssertTrue(day.entry.objectValue?["content"]?.stringValue?.contains("Dictated during the offline demo.") == true)
+    }
+
     func testDemoTaskErrorIsDeterministic() async {
         let baseURL = URL(string: "https://atlas-studio.demo.ts.net:5555")!
         do {

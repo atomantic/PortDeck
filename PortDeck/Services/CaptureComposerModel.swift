@@ -93,29 +93,26 @@ final class CaptureComposerModel {
         defer { ownership.finish(submission) }
         do {
             let password = try credentials.password(for: profileID)
-            let refreshedDay: DailyLogResponse?
+            var refreshedDay: DailyLogResponse?
             let summary: String
-            if let displayedDay, destination == .dailyLog {
+            switch destination {
+            case .brain:
+                let response = try await api.invokeAction(
+                    id: "brain_capture",
+                    arguments: ["text": .string(trimmed)],
+                    baseURL: baseURL,
+                    password: password
+                )
+                guard ownership.ownsRequest(submission), accept(response) else { return nil }
+                summary = response.result.summary ?? "Captured to Brain."
+            case .dailyLog:
                 let response = try await api.appendDailyLog(
-                    text: trimmed, date: displayedDay, source: submittedDictation ? "voice" : "text",
+                    text: trimmed, date: submittedDate, source: submittedDictation ? "voice" : "text",
                     baseURL: baseURL, password: password
                 )
-                guard response.date == displayedDay else { throw PortOSAPIError.invalidResponse }
+                guard response.date == submittedDate else { throw PortOSAPIError.invalidResponse }
                 refreshedDay = response
-                summary = "Added to the daily log for \(displayedDay)."
-            } else {
-                guard let result = try await deliverCapture(
-                    destination: destination,
-                    dictated: submittedDictation,
-                    text: trimmed,
-                    date: submittedDate,
-                    baseURL: baseURL,
-                    password: password,
-                    submission: submission,
-                    api: api
-                ) else { return nil }
-                refreshedDay = nil
-                summary = result
+                summary = "Added to the daily log for \(submittedDate)."
             }
             guard ownership.ownsRequest(submission) else { return nil }
             acceptedCapture = AcceptedCapture(
@@ -139,55 +136,10 @@ final class CaptureComposerModel {
         }
     }
 
-    private func deliverCapture(
-        destination: CaptureDestination,
-        dictated: Bool,
-        text: String,
-        date: String,
-        baseURL: URL,
-        password: String?,
-        submission: ComposerSubmissionOwnership.Submission,
-        api: PortOSAPIClient
-    ) async throws -> String? {
-        switch destination {
-        case .brain:
-            let response = try await api.invokeAction(
-                id: "brain_capture",
-                arguments: ["text": .string(text)],
-                baseURL: baseURL,
-                password: password
-            )
-            guard ownership.ownsRequest(submission),
-                  accept(response, fallback: "Could not capture to Brain.") else { return nil }
-            return response.result.summary ?? "Captured to Brain."
-        case .dailyLog:
-            if dictated {
-                let response = try await api.invokeAction(
-                    id: "daily_log_append",
-                    arguments: ["text": .string(text), "date": .string(date)],
-                    baseURL: baseURL,
-                    password: password
-                )
-                guard ownership.ownsRequest(submission),
-                      accept(response, fallback: "Could not add to the daily log.") else { return nil }
-                return response.result.summary ?? "Added to the daily log."
-            } else {
-                let response = try await api.appendDailyLog(
-                    text: text,
-                    date: date,
-                    source: "text",
-                    baseURL: baseURL,
-                    password: password
-                )
-                return "Added to the daily log for \(response.date)."
-            }
-        }
-    }
-
-    private func accept(_ response: PaletteActionResponse, fallback: String) -> Bool {
+    private func accept(_ response: PaletteActionResponse) -> Bool {
         guard response.ok, response.result.okFlag != false else {
             let summary = response.result.summary?.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = (summary.flatMap { $0.isEmpty ? nil : $0 } ?? fallback, .error)
+            message = (summary.flatMap { $0.isEmpty ? nil : $0 } ?? "Could not capture to Brain.", .error)
             return false
         }
         return true
