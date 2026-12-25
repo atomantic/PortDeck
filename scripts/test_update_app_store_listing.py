@@ -200,7 +200,12 @@ class MarketingVersionTests(unittest.TestCase):
                     listing.read_marketing_version()
 
     def test_non_version_values_are_rejected_locally(self) -> None:
-        for line in ("MARKETING_VERSION: ~", "MARKETING_VERSION: null", "MARKETING_VERSION: $(VERSION)"):
+        for line in (
+            "MARKETING_VERSION: ~",
+            "MARKETING_VERSION: null",
+            "MARKETING_VERSION: $(VERSION)",
+            "MARKETING_VERSION: 9.8.7#draft",
+        ):
             with self.subTest(line=line):
                 self.write_project(line)
                 with self.assertRaisesRegex(RuntimeError, "not a dotted version number"):

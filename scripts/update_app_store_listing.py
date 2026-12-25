@@ -25,7 +25,7 @@ DEFAULT_CONTACT_SOURCE_BUNDLE_ID = "net.shadowpuppet.EscapeMint"
 DEFAULT_LOCALE = "en-US"
 PROJECT_FILE = Path(__file__).resolve().parent.parent / "project.yml"
 MARKETING_VERSION_PATTERN = re.compile(
-    r"""^[ \t]*MARKETING_VERSION:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s#]*))?[ \t]*(?:#.*)?$""",
+    r"""^[ \t]*MARKETING_VERSION:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s]*))?[ \t]*(?:#.*)?$""",
     re.MULTILINE,
 )
 VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)*")
