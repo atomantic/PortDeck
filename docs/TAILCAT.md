@@ -105,7 +105,8 @@ that predate this change stay in capability-only mode until an operator changes
 them.
 
 - Showing or copying a phone public key does not approve it. An operator must add it on the server.
-- Removing a profile in PortDeck deletes only the local pairing. The app does not contact the server, so this does not revoke access. Revoke the device on the server, and re-pair if the address may have been exposed.
+- Removing a profile in PortDeck deletes only the local pairing. The app does not contact the server, so this does not revoke access. Revoke the device on the server.
+- If the full address may have been exposed, turn on device enforcement and remove the device on the server. Pairing again does not invalidate the old address. Have the server issue a new address, then pair with that one.
 - The instance password still applies to Tailcat profiles.
 - Check enforcement on each server before relying on device approval.
 
