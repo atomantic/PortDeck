@@ -5,15 +5,20 @@ import XCTest
 
 @MainActor
 final class DictationControllerTests: XCTestCase {
-    func testAudioInterruptionBeganStopsRecordingAndBlocksLateTranscriptUpdates() {
+    func testAudioInterruptionBeganStopsRecordingReleasesAudioAndBlocksLateTranscriptUpdates() async {
         let center = TrackingNotificationCenter()
-        let controller = DictationController(notificationCenter: center)
-        let sessionID = controller.activateRecordingSession(initialText: "Draft")
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "before interruption", isFinal: false, errorDescription: nil)
+        await controller.start(initialText: "Draft")
+
         XCTAssertTrue(controller.isRecording)
-        XCTAssertEqual(controller.transcript, "Draft before interruption")
+        XCTAssertEqual(harness.startCount, 1)
+        XCTAssertEqual(harness.stopCount, 0)
         XCTAssertEqual(center.activeObserverCount, 2)
+
+        harness.emit(spoken: "before interruption")
+        XCTAssertEqual(controller.transcript, "Draft before interruption")
 
         center.post(
             name: AVAudioSession.interruptionNotification,
@@ -23,16 +28,19 @@ final class DictationControllerTests: XCTestCase {
 
         XCTAssertFalse(controller.isRecording)
         XCTAssertFalse(controller.isStarting)
+        XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late callback", isFinal: false, errorDescription: nil)
+        harness.emit(spoken: "late callback")
         XCTAssertEqual(controller.transcript, "Draft before interruption")
     }
 
-    func testAudioInterruptionEndedDoesNotStopActiveRecording() {
+    func testAudioInterruptionEndedDoesNotStopActiveRecording() async {
         let center = TrackingNotificationCenter()
-        let controller = DictationController(notificationCenter: center)
-        let sessionID = controller.activateRecordingSession()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
 
         center.post(
             name: AVAudioSession.interruptionNotification,
@@ -41,23 +49,25 @@ final class DictationControllerTests: XCTestCase {
         )
 
         XCTAssertTrue(controller.isRecording)
+        XCTAssertEqual(harness.stopCount, 0)
         XCTAssertEqual(center.activeObserverCount, 2)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "still listening", isFinal: false, errorDescription: nil)
+        harness.emit(spoken: "still listening")
         XCTAssertEqual(controller.transcript, "still listening")
 
         controller.stop()
+        XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
-    func testMediaServicesResetStopsRecordingDiscardsAudioEngineAndBlocksLateTranscriptUpdates() {
+    func testMediaServicesResetStopsRecordingReleasesAudioAndBlocksLateTranscriptUpdates() async {
         let center = TrackingNotificationCenter()
-        let controller = DictationController(notificationCenter: center)
-        let sessionID = controller.activateRecordingSession()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "initial words", isFinal: false, errorDescription: nil)
+        await controller.start(initialText: "")
+        harness.emit(spoken: "initial words")
         XCTAssertTrue(controller.isRecording)
-        XCTAssertTrue(controller.hasActiveAudioEngine)
         XCTAssertEqual(controller.transcript, "initial words")
         XCTAssertEqual(center.activeObserverCount, 2)
 
@@ -65,42 +75,22 @@ final class DictationControllerTests: XCTestCase {
 
         XCTAssertFalse(controller.isRecording)
         XCTAssertFalse(controller.isStarting)
-        XCTAssertFalse(controller.hasActiveAudioEngine)
+        XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late after reset", isFinal: false, errorDescription: nil)
+        harness.emit(spoken: "late after reset")
         XCTAssertEqual(controller.transcript, "initial words")
     }
 
-    func testStaleSessionInterruptionAndResetDoNotStopReplacementRecording() {
+    func testDeinitRemovesAudioObserversWithoutRetainCycle() async {
         let center = TrackingNotificationCenter()
-        let controller = DictationController(notificationCenter: center)
-        let oldSessionID = controller.activateRecordingSession()
-        let replacementSessionID = controller.activateRecordingSession()
-
-        controller.handleAudioInterruptionBegan(for: oldSessionID)
-        controller.handleMediaServicesReset(for: oldSessionID)
-
-        XCTAssertTrue(controller.isRecording)
-        XCTAssertTrue(controller.hasActiveAudioEngine)
-        XCTAssertEqual(center.activeObserverCount, 2)
-
-        controller.handleRecognitionUpdate(sessionID: replacementSessionID, spoken: "replacement", isFinal: false, errorDescription: nil)
-        XCTAssertEqual(controller.transcript, "replacement")
-
-        controller.stop()
-        XCTAssertFalse(controller.hasActiveAudioEngine)
-        XCTAssertEqual(center.activeObserverCount, 0)
-    }
-
-    func testDeinitRemovesAudioObserversWithoutRetainCycle() {
-        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
         weak var weakController: DictationController?
 
         do {
-            let controller = DictationController(notificationCenter: center)
+            let controller = DictationController(notificationCenter: center, backend: harness.backend)
             weakController = controller
-            controller.activateRecordingSession()
+            await controller.start(initialText: "")
             XCTAssertEqual(center.activeObserverCount, 2)
         }
 
@@ -115,10 +105,12 @@ final class DictationControllerTests: XCTestCase {
         center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance())
     }
 
-    func testBackgroundThreadAudioInterruptionStopsRecording() async {
+    func testBackgroundThreadAudioInterruptionStopsRecordingAndReleasesAudio() async {
         let center = TrackingNotificationCenter()
-        let controller = DictationController(notificationCenter: center)
-        let sessionID = controller.activateRecordingSession()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
         let stopped = expectation(description: "Background audio interruption stops recording and removes observers")
         center.onObserversDrained = { stopped.fulfill() }
 
@@ -133,11 +125,70 @@ final class DictationControllerTests: XCTestCase {
         await fulfillment(of: [stopped], timeout: 2.0)
 
         XCTAssertFalse(controller.isRecording)
-        XCTAssertFalse(controller.hasActiveAudioEngine)
+        XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
 
-        controller.handleRecognitionUpdate(sessionID: sessionID, spoken: "late from bg", isFinal: false, errorDescription: nil)
+        harness.emit(spoken: "late from bg")
         XCTAssertNil(controller.transcript)
+    }
+
+    func testPendingStartWaitsForSceneActiveBeforeStartingAudioCapture() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+        controller.setSceneActive(false)
+
+        let startTask = Task { await controller.start(initialText: "") }
+        await Task.yield()
+
+        XCTAssertTrue(controller.isStarting)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(harness.startCount, 0)
+
+        controller.setSceneActive(true)
+        await startTask.value
+
+        XCTAssertTrue(controller.isRecording)
+        XCTAssertEqual(harness.startCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 2)
+
+        controller.stop()
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
+}
+
+@MainActor
+private final class CaptureHarness {
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+    private var lastOnEvent: (@Sendable (DictationController.RecognitionEvent) -> Void)?
+
+    var backend: DictationController.Backend {
+        DictationController.Backend(
+            requestSpeechAuthorization: { true },
+            requestMicrophoneAuthorization: { true },
+            isRecognizerAvailable: { true },
+            supportsOnDeviceRecognition: { true },
+            startCapture: { [weak self] onEvent in
+                guard let self else {
+                    return DictationController.ActiveCapture(stop: {})
+                }
+                self.startCount += 1
+                self.lastOnEvent = onEvent
+                return DictationController.ActiveCapture { [weak self] in
+                    self?.stopCount += 1
+                }
+            }
+        )
+    }
+
+    func emit(spoken: String? = nil, isFinal: Bool = false, errorDescription: String? = nil) {
+        lastOnEvent?(DictationController.RecognitionEvent(
+            spoken: spoken,
+            isFinal: isFinal,
+            errorDescription: errorDescription
+        ))
     }
 }
 
