@@ -246,12 +246,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          mkdir -p "$HOME/.private_keys"
-          chmod 700 "$HOME/.private_keys"
-          KEY_DEST="$HOME/.private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
+          KEY_DIR="$RUNNER_TEMP/portdeck-asc/private_keys"
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+          KEY_DEST="$KEY_DIR/AuthKey_${APPSTORE_API_KEY_ID}.p8"
           cp "$APPSTORE_API_PRIVATE_KEY_PATH" "$KEY_DEST"
           chmod 600 "$KEY_DEST"
-          ./scripts/upload_testflight.sh build/export/PortDeck.ipa
+          API_PRIVATE_KEYS_DIR="$KEY_DIR" ./scripts/upload_testflight.sh build/export/PortDeck.ipa
 
       - name: Wait for Apple processing
         run: python3 scripts/testflight_build.py wait "${{ steps.build.outputs.number }}"
@@ -268,10 +269,8 @@ jobs:
       - name: Remove temporary signing material
         if: always()
         run: |
+          rm -rf "$RUNNER_TEMP/portdeck-asc/private_keys"
           rm -f "$RUNNER_TEMP/portdeck-asc/AuthKey.p8" "$RUNNER_TEMP/portdeck-signing.p12"
-          if [ -n "${APPSTORE_API_KEY_ID:-}" ]; then
-            rm -f "$HOME/.private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
-          fi
           if [ -e "$RUNNER_TEMP/portdeck-signing.keychain-db" ]; then
             security delete-keychain "$RUNNER_TEMP/portdeck-signing.keychain-db" || true
           fi
