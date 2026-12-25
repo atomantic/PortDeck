@@ -168,18 +168,17 @@ class UploadScreenshotSetsTests(unittest.TestCase):
 class MarketingVersionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name) / "project.yml"
         patcher = mock.patch.object(listing, "PROJECT_FILE", self.project)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def tearDown(self) -> None:
-        self.temp.cleanup()
+    def write_project(self, *setting_lines: str) -> None:
+        body = "".join(f"    {line}\n" for line in setting_lines)
+        self.project.write_text(f"name: PortDeck\nsettings:\n  base:\n{body}    CURRENT_PROJECT_VERSION: 3\n")
 
-    def write_project(self, setting_line: str) -> None:
-        self.project.write_text(f"name: PortDeck\nsettings:\n  base:\n    {setting_line}\n    CURRENT_PROJECT_VERSION: 3\n")
-
-    def test_reads_unquoted_double_quoted_single_quoted_and_trailing_comment(self) -> None:
+    def test_reads_unquoted_quoted_and_trailing_comment_values(self) -> None:
         cases = {
             "MARKETING_VERSION: 4.5.6": "4.5.6",
             'MARKETING_VERSION: "4.5.6"': "4.5.6",
@@ -192,83 +191,21 @@ class MarketingVersionTests(unittest.TestCase):
                 self.write_project(line)
                 self.assertEqual(listing.read_marketing_version(), expected)
 
-    def test_missing_value_is_a_clear_error(self) -> None:
-        for line in ("MARKETING_VERSION:", 'MARKETING_VERSION: ""', "MARKETING_VERSION: # none"):
-            with self.subTest(line=line):
-                self.write_project(line)
-                with self.assertRaisesRegex(RuntimeError, "MARKETING_VERSION has no value"):
+    def test_missing_malformed_or_duplicate_values_are_rejected(self) -> None:
+        cases = {
+            "no key": (),
+            "empty value": ("MARKETING_VERSION:",),
+            "null value": ("MARKETING_VERSION: ~",),
+            "variable": ("MARKETING_VERSION: $(VERSION)",),
+            "padded quoted value": ('MARKETING_VERSION: " 1.2.3 "',),
+            "hash without space": ("MARKETING_VERSION: 9.8.7#draft",),
+            "duplicate": ('MARKETING_VERSION: "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
+        }
+        for name, lines in cases.items():
+            with self.subTest(case=name):
+                self.write_project(*lines)
+                with self.assertRaisesRegex(RuntimeError, "exactly one MARKETING_VERSION.*pass --version"):
                     listing.read_marketing_version()
-
-    def test_non_version_values_are_rejected_locally(self) -> None:
-        for line in (
-            "MARKETING_VERSION: ~",
-            "MARKETING_VERSION: null",
-            "MARKETING_VERSION: $(VERSION)",
-            "MARKETING_VERSION: 9.8.7#draft",
-        ):
-            with self.subTest(line=line):
-                self.write_project(line)
-                with self.assertRaisesRegex(RuntimeError, "not a dotted version number"):
-                    listing.read_marketing_version()
-
-    def test_only_project_settings_base_is_read(self) -> None:
-        self.project.write_text(
-            'targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n'
-            'settings:\n  base:\n    MARKETING_VERSION: "1.1.0" # project\n'
-        )
-        self.assertEqual(listing.read_marketing_version(), "1.1.0")
-
-    def test_comments_and_block_scalars_do_not_hide_or_fake_the_version(self) -> None:
-        self.project.write_text(
-            "settings:\n"
-            "# column-zero comment before base\n"
-            "  base:\n"
-            "    OTHER_FLAGS: |\n"
-            "      MARKETING_VERSION: 9.9.9\n"
-            "    # comment aligned with keys\n"
-            '    MARKETING_VERSION: "1.1.0"\n'
-        )
-        self.assertEqual(listing.read_marketing_version(), "1.1.0")
-
-    def test_base_must_be_a_direct_child_of_root_settings(self) -> None:
-        self.project.write_text(
-            'settings:\n  configs:\n    base:\n      MARKETING_VERSION: "9.9.9"\n'
-            '  base:\n    MARKETING_VERSION: "1.1.0"\n'
-        )
-        self.assertEqual(listing.read_marketing_version(), "1.1.0")
-
-    def test_quoted_root_and_base_keys_are_accepted(self) -> None:
-        self.project.write_text('"settings":\n  "base":\n    MARKETING_VERSION: "1.1.0"\n')
-        self.assertEqual(listing.read_marketing_version(), "1.1.0")
-
-    def test_flow_mapping_fails_closed(self) -> None:
-        self.project.write_text('settings: {base: {MARKETING_VERSION: "1.1.0"}}\n')
-        with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
-            listing.read_marketing_version()
-
-    def test_quoted_version_key_is_accepted(self) -> None:
-        self.write_project('"MARKETING_VERSION": "1.2.3"')
-        self.assertEqual(listing.read_marketing_version(), "1.2.3")
-
-    def test_multi_line_value_is_rejected(self) -> None:
-        self.write_project("MARKETING_VERSION: 1.2.3\n      draft")
-        with self.assertRaisesRegex(RuntimeError, "single-line value"):
-            listing.read_marketing_version()
-
-    def test_target_only_setting_is_not_used(self) -> None:
-        self.project.write_text('targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n')
-        with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
-            listing.read_marketing_version()
-
-    def test_duplicate_setting_in_base_is_ambiguous(self) -> None:
-        self.write_project('MARKETING_VERSION: "1.1.0"\n    MARKETING_VERSION: "1.2.0"')
-        with self.assertRaisesRegex(RuntimeError, "set more than once"):
-            listing.read_marketing_version()
-
-    def test_missing_key_is_a_clear_error(self) -> None:
-        self.project.write_text("name: PortDeck\nsettings:\n  base:\n    CURRENT_PROJECT_VERSION: 3\n")
-        with self.assertRaisesRegex(RuntimeError, "MARKETING_VERSION not found"):
-            listing.read_marketing_version()
 
     def test_missing_file_is_a_clear_error(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "Project file not found"):

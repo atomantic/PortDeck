@@ -25,9 +25,9 @@ DEFAULT_CONTACT_SOURCE_BUNDLE_ID = "net.shadowpuppet.EscapeMint"
 DEFAULT_LOCALE = "en-US"
 PROJECT_FILE = Path(__file__).resolve().parent.parent / "project.yml"
 MARKETING_VERSION_PATTERN = re.compile(
-    r"""^[ \t]*["']?MARKETING_VERSION["']?:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s]*))?[ \t]*(?:#.*)?$"""
+    r"""^[ \t]*MARKETING_VERSION[ \t]*:[ \t]*(?:"(\d+(?:\.\d+)*)"|'(\d+(?:\.\d+)*)'|(\d+(?:\.\d+)*)(?=[ \t]|$))?[ \t]*(?:#.*)?$""",
+    re.MULTILINE,
 )
-VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)*")
 SCREENSHOT_SPECS = {
     "APP_IPHONE_67": Path("screenshots/en/iphone_6.9"),
     "APP_IPAD_PRO_3GEN_129": Path("screenshots/en/ipad_13"),
@@ -73,68 +73,20 @@ def load_env(path: Path) -> dict[str, str]:
     return values
 
 
-def indent_of(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
-def project_base_settings(text: str) -> list[str]:
-    """Return the lines under the root settings.base mapping (no YAML parser)."""
-    lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    root = next((i for i, line in enumerate(lines) if re.match(r"""^["']?settings["']?:\s*(#.*)?$""", line)), None)
-    if root is None:
-        return []
-    settings: list[str] = []
-    for line in lines[root + 1 :]:
-        if indent_of(line) == 0:
-            break
-        settings.append(line)
-    if not settings:
-        return []
-    child = indent_of(settings[0])
-    base = next(
-        (
-            i
-            for i, line in enumerate(settings)
-            if indent_of(line) == child and re.match(r"""^\s*["']?base["']?:\s*(#.*)?$""", line)
-        ),
-        None,
-    )
-    if base is None:
-        return []
-    section: list[str] = []
-    for line in settings[base + 1 :]:
-        if indent_of(line) <= child:
-            break
-        section.append(line)
-    return section
-
-
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
-    section = project_base_settings(PROJECT_FILE.read_text())
-    if not section:
-        raise RuntimeError(f"MARKETING_VERSION not found in settings.base of {PROJECT_FILE}")
-    key_indent = indent_of(section[0])
-    keys = [
-        i
-        for i, line in enumerate(section)
-        if indent_of(line) == key_indent and MARKETING_VERSION_PATTERN.match(line)
+    values = [
+        match.group(1) or match.group(2) or match.group(3)
+        for match in MARKETING_VERSION_PATTERN.finditer(PROJECT_FILE.read_text())
+        if match.group(1) or match.group(2) or match.group(3)
     ]
-    if not keys:
-        raise RuntimeError(f"MARKETING_VERSION not found in settings.base of {PROJECT_FILE}")
-    if len(keys) > 1:
-        raise RuntimeError(f"MARKETING_VERSION is set more than once in settings.base of {PROJECT_FILE}; pass --version")
-    index = keys[0]
-    if index + 1 < len(section) and indent_of(section[index + 1]) > key_indent:
-        raise RuntimeError(f"MARKETING_VERSION must be a single-line value in {PROJECT_FILE}")
-    match = MARKETING_VERSION_PATTERN.match(section[index])
-    version = next((group for group in match.groups() if group is not None), "").strip()
-    if not version:
-        raise RuntimeError(f"MARKETING_VERSION has no value in {PROJECT_FILE}")
-    if not VERSION_PATTERN.fullmatch(version):
-        raise RuntimeError(f"MARKETING_VERSION is not a dotted version number in {PROJECT_FILE}: {version}")
-    return version
+    if len(values) != 1:
+        raise RuntimeError(
+            f"Expected exactly one MARKETING_VERSION dotted version in {PROJECT_FILE}, "
+            f"found {len(values)}; pass --version"
+        )
+    return values[0]
 
 
 def b64url(data: bytes) -> bytes:
