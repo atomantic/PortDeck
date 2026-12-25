@@ -6,14 +6,14 @@ embeds the upstream Go library, including WireGuard and NAT traversal. Each flee
 profile chooses its own connection: existing HTTP/HTTPS profiles continue using
 their existing network; Tailcat profiles use the private transport below.
 
-The transport can forward WebSockets. The Tailcat viewer opens only when
-`/api/remote-desktop/status` reports both `available: true` and
-`tailcatIngressSupported: true`. PortOS added the remote-desktop WebSocket
+The transport can forward WebSockets. Any remote-desktop viewer opens only when
+`/api/remote-desktop/status` reports `supported: true` and `available: true`; a
+Tailcat viewer also needs `tailcatIngressSupported: true`. PortOS added the remote-desktop WebSocket
 support on the 5565 ingress in [PortOS #13634](https://github.com/atomantic/PortOS/issues/13634),
 which shipped in PortOS PR #13647. The capability is additive: an absent
 `tailcatIngressSupported` means unsupported. Older PortOS servers do not mount
 the remote-desktop WebSocket broker on 5565, so PortDeck does not open a Tailcat
-viewer on them. Direct viewers keep their existing behavior.
+viewer on them. Direct viewers do not need that flag.
 
 This is app-scoped connectivity. It does not install an iOS VPN profile, change
 system routes, provide an exit node, or connect unrelated applications. The Go
