@@ -287,25 +287,8 @@ final class KeychainCredentialStoreTests: XCTestCase {
     }
 
     func testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
-        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
-        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
-        XCTAssertTrue(privateGroup.hasSuffix("net.shadowpuppet.PortDeck"))
-        XCTAssertNotEqual(privateGroup, draftGroup)
-
+        let (_, draftGroup) = try requireNativeKeychainAccessGroups(service: service, synchronizable: false)
         let client = SystemKeychainItemClient()
-        let probe = client.copyMatching([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: privateGroup,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: UUID().uuidString,
-            kSecAttrSynchronizable as String: false,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ])
-        if probe.status == errSecMissingEntitlement {
-            throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
-        }
-        XCTAssertEqual(probe.status, errSecItemNotFound)
 
         let collidingID = UUID()
         let legacyID = UUID()

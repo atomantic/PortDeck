@@ -165,23 +165,9 @@ final class OperatorSessionStoreTests: XCTestCase {
     }
 
     func testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
-        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
-        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
         let uniqueService = "OperatorSessionStoreTests.\(UUID().uuidString)"
+        let (_, draftGroup) = try requireNativeKeychainAccessGroups(service: uniqueService, synchronizable: false)
         let client = SystemKeychainItemClient()
-        let probe = client.copyMatching([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: privateGroup,
-            kSecAttrService as String: uniqueService,
-            kSecAttrAccount as String: key,
-            kSecAttrSynchronizable as String: false,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ])
-        if probe.status == errSecMissingEntitlement {
-            throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
-        }
-        XCTAssertEqual(probe.status, errSecItemNotFound)
 
         let poisoned = Data("shared-draft-session".utf8)
         let draftQuery: [String: Any] = [

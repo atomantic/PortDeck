@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import XCTest
 @testable import PortDeck
 
 /// Stores the actual attributes and bytes sent by the adapter; no real Keychain access.
@@ -120,4 +121,62 @@ final class InMemoryKeychainItemClient: KeychainItemClient, @unchecked Sendable 
             return (item[key as String] as? NSObject) == expected
         }
     }
+}
+
+/// Proves native Keychain access to both the app-private and shared-drafts groups.
+/// An unsigned simulator host fails the first disposable insert with `errSecMissingEntitlement`
+/// and skips; a signed host must have entitlement for both groups.
+func requireNativeKeychainAccessGroups(
+    service: String,
+    synchronizable: Bool,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) throws -> (privateGroup: String, draftGroup: String) {
+    let privateGroup = try XCTUnwrap(
+        Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String,
+        file: file,
+        line: line
+    )
+    let draftGroup = try XCTUnwrap(
+        Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String,
+        file: file,
+        line: line
+    )
+    XCTAssertTrue(privateGroup.hasSuffix("net.shadowpuppet.PortDeck"), file: file, line: line)
+    XCTAssertTrue(draftGroup.hasSuffix("net.shadowpuppet.PortDeck.shared-drafts"), file: file, line: line)
+    XCTAssertNotEqual(privateGroup, draftGroup, file: file, line: line)
+
+    let client = SystemKeychainItemClient()
+    let probeAccount = "probe-\(UUID().uuidString)"
+    let accessible: CFString = synchronizable
+        ? kSecAttrAccessibleAfterFirstUnlock
+        : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+
+    func probe(_ group: String) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: group,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: probeAccount,
+            kSecAttrSynchronizable as String: synchronizable
+        ]
+        var insert = query
+        insert[kSecValueData as String] = Data("probe".utf8)
+        insert[kSecAttrAccessible as String] = accessible
+        let status = client.add(insert)
+        if status == errSecSuccess {
+            XCTAssertEqual(client.delete(query), errSecSuccess, file: file, line: line)
+        }
+        return status
+    }
+
+    let privateStatus = probe(privateGroup)
+    if privateStatus == errSecMissingEntitlement {
+        throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
+    }
+    XCTAssertEqual(privateStatus, errSecSuccess, "Signed host must have access to PrivateKeychainAccessGroup", file: file, line: line)
+
+    let draftStatus = probe(draftGroup)
+    XCTAssertEqual(draftStatus, errSecSuccess, "Signed host must have access to DraftAccessGroup", file: file, line: line)
+    return (privateGroup, draftGroup)
 }

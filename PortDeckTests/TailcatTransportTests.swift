@@ -116,22 +116,9 @@ final class TailcatTransportTests: XCTestCase {
     }
 
     func testNativeTailcatAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
-        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
-        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
         let service = "net.shadowpuppet.PortDeck.tailcat-isolation-test.\(UUID().uuidString)"
+        let (privateGroup, draftGroup) = try requireNativeKeychainAccessGroups(service: service, synchronizable: false)
         let client = SystemKeychainItemClient()
-        let probe = client.copyMatching([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: privateGroup,
-            kSecAttrService as String: service,
-            kSecAttrSynchronizable as String: false,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ])
-        if probe.status == errSecMissingEntitlement {
-            throw XCTSkip("Native Tailcat Keychain coverage requires an ad hoc signed simulator host.")
-        }
-        XCTAssertEqual(probe.status, errSecItemNotFound)
 
         let id = UUID()
         let legacyID = UUID()

@@ -306,22 +306,9 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
     }
 
     func testNativeFleetSyncAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
-        let privateGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String)
-        let draftGroup = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
         let uniqueService = "ICloudFleetSyncStoreTests.\(UUID().uuidString)"
+        let (privateGroup, draftGroup) = try requireNativeKeychainAccessGroups(service: uniqueService, synchronizable: true)
         let client = SystemKeychainItemClient()
-        let probe = client.copyMatching([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: privateGroup,
-            kSecAttrService as String: uniqueService,
-            kSecAttrSynchronizable as String: true,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ])
-        if probe.status == errSecMissingEntitlement {
-            throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
-        }
-        XCTAssertEqual(probe.status, errSecItemNotFound)
 
         let collidingProfile = SyncedInstanceProfile(instance: makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 200), label: "Private"))
         let legacyProfile = SyncedInstanceProfile(instance: makeInstance(updatedAt: Date(timeIntervalSinceReferenceDate: 100), label: "Legacy"))
