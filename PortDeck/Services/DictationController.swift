@@ -228,7 +228,7 @@ final class DictationController {
                 Self.runOnMainActor {
                     guard let self else { return }
                     if startupBuffer.isReady {
-                        self.handleRecognitionEvent(event, sessionID: id)
+                        self.handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
                     } else {
                         startupBuffer.events.append(event)
                     }
@@ -245,7 +245,7 @@ final class DictationController {
             let buffered = startupBuffer.events
             startupBuffer.events.removeAll()
             for event in buffered {
-                handleRecognitionEvent(event, sessionID: id)
+                handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
             }
         } catch {
             guard sessionID == id else { return }
@@ -274,8 +274,12 @@ final class DictationController {
         }
     }
 
-    private func handleRecognitionEvent(_ event: RecognitionEvent, sessionID id: UUID) {
-        guard sessionID == id else { return }
+    private func handleRecognitionEvent(
+        _ event: RecognitionEvent,
+        sessionID id: UUID,
+        invalidationFlag: SessionInvalidationFlag
+    ) {
+        guard sessionID == id, !invalidationFlag.isInvalidated else { return }
         if let spoken = event.spoken {
             transcript = initialText.isEmpty ? spoken : "\(initialText) \(spoken)"
             if event.isFinal { stop() }

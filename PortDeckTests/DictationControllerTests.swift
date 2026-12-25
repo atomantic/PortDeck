@@ -237,7 +237,7 @@ final class DictationControllerTests: XCTestCase {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
         harness.onStart = { _ in
-            DispatchQueue.global().sync {
+            postOffMain {
                 center.post(
                     name: AVAudioSession.interruptionNotification,
                     object: AVAudioSession.sharedInstance(),
@@ -254,6 +254,47 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
+
+    func testRecognitionEventAfterOffMainInterruptionBeforeQueuedStopIsIgnored() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+        let stopped = expectation(description: "Queued stop runs on main actor after off-main interruption")
+        center.onObserversDrained = { stopped.fulfill() }
+
+        postOffMain {
+            center.post(
+                name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(),
+                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+            )
+        }
+
+        // Main thread has not yielded yet, so the queued main-actor stop has not executed.
+        harness.emit(spoken: "ignored after interruption", errorDescription: "ignored error")
+        XCTAssertNil(controller.transcript)
+        XCTAssertNil(controller.errorMessage)
+
+        await fulfillment(of: [stopped], timeout: 2.0)
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+        XCTAssertNil(controller.transcript)
+        XCTAssertNil(controller.errorMessage)
+    }
+}
+
+private func postOffMain(_ block: @escaping @Sendable () -> Void) {
+    let done = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+        precondition(!Thread.isMainThread)
+        block()
+        done.signal()
+    }
+    done.wait()
 }
 
 @MainActor
