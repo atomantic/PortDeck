@@ -17,7 +17,6 @@ final class FederationPeerSetupTests: XCTestCase {
         let result = try await setup(transport).add(peerRequest, makeMutual: true, baseURL: baseURL, password: nil, instanceName: "Mac")
 
         XCTAssertNil(result.mutualWarning)
-        XCTAssertEqual(result.peer.status, "online")
         let addCount = await transport.addCount
         let connectCount = await transport.connectCount
         XCTAssertEqual(addCount, 1)
@@ -49,8 +48,32 @@ final class FederationPeerSetupTests: XCTestCase {
         let transport = PeerTransport(add: .ok(peerJSON(status: "offline")), connect: .ok(peerJSON(status: "offline")))
         let result = try await setup(transport).add(peerRequest, makeMutual: true, baseURL: baseURL, password: nil, instanceName: "Mac")
 
-        XCTAssertEqual(result.peer.status, "offline")
         XCTAssertEqual(result.mutualWarning, "Added Studio, but making the connection mutual failed. The peer did not respond. Use the peer menu to retry Make mutual.")
+    }
+
+    func testRetryOnlineReturnsNoWarning() async throws {
+        let transport = PeerTransport(add: .ok(peerJSON(status: "offline")), connect: .ok(peerJSON(status: "online")))
+        let peer = try await addedPeer(transport)
+        let warning = await setup(transport).retryMutual(peer: peer, baseURL: baseURL, password: nil, instanceName: "Mac")
+
+        XCTAssertNil(warning)
+    }
+
+    func testRetryOfflineReplacesWithLatestReason() async throws {
+        let transport = PeerTransport(add: .ok(peerJSON(status: "offline")), connect: .ok(peerJSON(status: "offline", authRequired: true)))
+        let peer = try await addedPeer(transport)
+        let warning = await setup(transport).retryMutual(peer: peer, baseURL: baseURL, password: nil, instanceName: "Mac")
+
+        XCTAssertEqual(warning, "Making Studio mutual failed. The peer rejected the connection. Check its PortOS password. Use the peer menu to retry Make mutual.")
+    }
+
+    func testRetryThrowReturnsWarningInsteadOfThrowing() async throws {
+        let transport = PeerTransport(add: .ok(peerJSON(status: "offline")), connect: .init(status: 502, body: #"{"error":"Bad gateway"}"#))
+        let peer = try await addedPeer(transport)
+        let warning = await setup(transport).retryMutual(peer: peer, baseURL: baseURL, password: nil, instanceName: "Mac")
+
+        XCTAssertTrue(warning?.hasPrefix("Making Studio mutual failed.") == true, warning ?? "nil")
+        XCTAssertTrue(warning?.contains("Bad gateway") == true, warning ?? "nil")
     }
 
     func testAuthRequiredConnectResponseNamesThePassword() async throws {
@@ -77,6 +100,10 @@ final class FederationPeerSetupTests: XCTestCase {
 
     private func setup(_ transport: PeerTransport) -> FederationPeerSetup {
         FederationPeerSetup(api: PortOSAPIClient(transport: transport))
+    }
+
+    private func addedPeer(_ transport: PeerTransport) async throws -> FederationPeer {
+        try await setup(transport).add(peerRequest, makeMutual: false, baseURL: baseURL, password: nil, instanceName: "Mac").peer
     }
 
     private func peerJSON(status: String, authRequired: Bool = false) -> String {

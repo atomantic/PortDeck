@@ -411,8 +411,9 @@ struct InstanceDetailView: View {
             case .probe: _ = try await appState.api.probe(peerID: peer.id, baseURL: baseURL, password: password)
             case .sync: _ = try await appState.api.sync(peerID: peer.id, baseURL: baseURL, password: password)
             case .connect:
-                let connected = try await appState.api.connect(peerID: peer.id, baseURL: baseURL, password: password)
-                if connected.status == "online" { peerNotices[peer.id] = nil }
+                peerNotices[peer.id] = await FederationPeerSetup(api: appState.api).retryMutual(
+                    peer: peer, baseURL: baseURL, password: password, instanceName: instance.displayName
+                )
             }
             topology = try await appState.api.topology(baseURL: baseURL, password: password)
         } catch {

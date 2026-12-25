@@ -1,6 +1,6 @@
 import Foundation
 
-/// Adds a federation peer and, when requested, makes the connection mutual.
+/// Adds a federation peer and makes peers mutual, reporting connect failures as warning text.
 ///
 /// Creating the peer is the commit point. Once it exists on PortOS, a failed
 /// mutual connect is returned as a warning instead of thrown, so the caller can
@@ -22,7 +22,7 @@ struct FederationPeerSetup: Sendable {
 
     let api: PortOSAPIClient
 
-    /// Throws only when the peer was not created. Connect failures are reported in `Outcome.mutualWarning`.
+    /// Throws only when the peer was not created.
     func add(
         _ request: PeerRequest,
         makeMutual: Bool,
@@ -40,26 +40,41 @@ struct FederationPeerSetup: Sendable {
             password: password
         )
         guard makeMutual else { return Outcome(peer: peer, mutualWarning: nil) }
+        let reason = await connectFailure(peer: peer, baseURL: baseURL, password: password, instanceName: instanceName)
+        return Outcome(
+            peer: peer,
+            mutualWarning: reason.map { Self.warning(peerName: peer.name, reason: $0, justAdded: true) }
+        )
+    }
 
+    /// Retries making an existing peer mutual. Returns the warning to show, or nil when the peer is online.
+    func retryMutual(peer: FederationPeer, baseURL: URL, password: String?, instanceName: String) async -> String? {
+        let reason = await connectFailure(peer: peer, baseURL: baseURL, password: password, instanceName: instanceName)
+        return reason.map { Self.warning(peerName: peer.name, reason: $0, justAdded: false) }
+    }
+
+    /// Returns why the mutual connection failed, or nil when the peer answered online.
+    private func connectFailure(peer: FederationPeer, baseURL: URL, password: String?, instanceName: String) async -> String? {
         do {
             let connected = try await api.connect(peerID: peer.id, baseURL: baseURL, password: password)
             // PortOS answers connect with HTTP 200 even when the peer cannot be reached.
             // The follow-up probe reports that as status "offline", so treat it as a failure.
             guard connected.status == "online" else {
-                let reason = connected.authRequired == true
+                return connected.authRequired == true
                     ? "The peer rejected the connection. Check its PortOS password."
                     : "The peer did not respond."
-                return Outcome(peer: connected, mutualWarning: Self.warning(peerName: peer.name, reason: reason))
             }
-            return Outcome(peer: connected, mutualWarning: nil)
+            return nil
         } catch {
-            let reason = error.portOSDescription(instanceName: instanceName)
-            return Outcome(peer: peer, mutualWarning: Self.warning(peerName: peer.name, reason: reason))
+            return error.portOSDescription(instanceName: instanceName)
         }
     }
 
-    private static func warning(peerName: String, reason: String) -> String {
+    private static func warning(peerName: String, reason: String, justAdded: Bool) -> String {
         let sentence = reason.hasSuffix(".") ? reason : reason + "."
-        return "Added \(peerName), but making the connection mutual failed. \(sentence) Use the peer menu to retry Make mutual."
+        let lead = justAdded
+            ? "Added \(peerName), but making the connection mutual failed."
+            : "Making \(peerName) mutual failed."
+        return "\(lead) \(sentence) Use the peer menu to retry Make mutual."
     }
 }
