@@ -218,6 +218,7 @@ final class DictationController {
     @ObservationIgnored private var sceneActiveContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var activeCapture: ActiveCapture?
     @ObservationIgnored var onWaitingForSceneActive: (@MainActor () -> Void)?
+    @ObservationIgnored var onRecognitionDrainCompleted: (@MainActor () -> Void)?
     private var initialText = ""
     private var sessionID: UUID?
     @ObservationIgnored private var isSceneActive = true
@@ -335,6 +336,7 @@ final class DictationController {
         while let event = queue.popNext() {
             handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
         }
+        onRecognitionDrainCompleted?()
     }
 
     private func handleRecognitionEvent(

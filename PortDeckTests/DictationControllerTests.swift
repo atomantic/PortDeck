@@ -301,8 +301,9 @@ final class DictationControllerTests: XCTestCase {
         }
         harness.emit(spoken: "older and newer")
 
-        // Yield to let any queued main-actor drain task run.
-        await Task.yield()
+        let queuedDrainCompleted = expectation(description: "Queued main-actor recognition drain completes")
+        controller.onRecognitionDrainCompleted = { queuedDrainCompleted.fulfill() }
+        await fulfillment(of: [queuedDrainCompleted], timeout: 2.0)
 
         XCTAssertEqual(controller.transcript, "older and newer")
 
