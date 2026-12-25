@@ -8,7 +8,7 @@ import Speech
 final class DictationController {
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var sceneActiveContinuations: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var sceneActiveContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var audioEngine: AVAudioEngine?
     private let recognizer = SFSpeechRecognizer(locale: .current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -118,7 +118,7 @@ final class DictationController {
     func stop() {
         // Invalidate both suspended permission prompts and late recognition callbacks.
         sessionID = nil
-        resumeSceneActiveContinuations()
+        resumeAllSceneActiveContinuations()
         if let engine = audioEngine {
             if engine.isRunning { engine.stop() }
             if hasInputTap {
@@ -144,7 +144,7 @@ final class DictationController {
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
         if active {
-            resumeSceneActiveContinuations()
+            resumeAllSceneActiveContinuations()
         }
     }
 
@@ -192,26 +192,31 @@ final class DictationController {
     }
 
     private func waitUntilSceneActive(sessionID id: UUID) async {
-        guard !isSceneActive, sessionID == id, !Task.isCancelled else { return }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if isSceneActive || sessionID != id || Task.isCancelled {
-                    continuation.resume()
-                } else {
-                    sceneActiveContinuations.append(continuation)
+        while !isSceneActive, sessionID == id, !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if isSceneActive || sessionID != id || Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        sceneActiveContinuations[id] = continuation
+                    }
                 }
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.resumeSceneActiveContinuations()
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.resumeSceneActiveContinuation(for: id)
+                }
             }
         }
     }
 
-    private func resumeSceneActiveContinuations() {
+    private func resumeSceneActiveContinuation(for id: UUID) {
+        sceneActiveContinuations.removeValue(forKey: id)?.resume()
+    }
+
+    private func resumeAllSceneActiveContinuations() {
         let pending = sceneActiveContinuations
         sceneActiveContinuations.removeAll()
-        for continuation in pending {
+        for continuation in pending.values {
             continuation.resume()
         }
     }
