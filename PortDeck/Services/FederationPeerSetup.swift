@@ -22,7 +22,7 @@ struct FederationPeerSetup: Sendable {
 
     let api: PortOSAPIClient
 
-    /// Throws only when the peer was not created.
+    /// Throws when PortOS did not confirm the new peer. A connect failure never throws.
     func add(
         _ request: PeerRequest,
         makeMutual: Bool,
