@@ -10,9 +10,11 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent / "select_xcode.sh"
 
 
-def make_xcode(apps, folder, version, build="17A100", license_type="GM"):
+def make_xcode(apps, folder, version, build="17A100", license_type="GM", developer=True):
     contents = apps / folder / "Contents"
     (contents / "Resources").mkdir(parents=True)
+    if developer:
+        (contents / "Developer").mkdir()
     (contents / "version.plist").write_bytes(plistlib.dumps(
         {"CFBundleShortVersionString": version, "ProductBuildVersion": build}, fmt=plistlib.FMT_XML))
     if license_type is not None:
@@ -29,7 +31,10 @@ class SelectXcodeTests(unittest.TestCase):
         self.apps = root / "Apps folder"
         self.apps.mkdir()
         self.log = root / "xcode-select.log"
-        self.fake_select = root / "fake-xcode-select"
+        # The fake lives in a directory with a space, like a relocated tool would.
+        fake_dir = root / "fake tools"
+        fake_dir.mkdir()
+        self.fake_select = fake_dir / "fake-xcode-select"
         self.fake_select.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{self.log}"\n')
         self.fake_select.chmod(0o755)
 
@@ -72,6 +77,16 @@ class SelectXcodeTests(unittest.TestCase):
     def test_bundle_without_license_info_is_not_stable(self):
         make_xcode(self.apps, "Xcode_26.6.app", "26.6")
         make_xcode(self.apps, "Xcode_27.0.app", "27.0", license_type=None)
+        self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
+
+    def test_newer_bundle_without_developer_directory_falls_back(self):
+        make_xcode(self.apps, "Xcode_26.6.app", "26.6")
+        make_xcode(self.apps, "Xcode_27.0.app", "27.0", developer=False)
+        self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
+
+    def test_rc_with_space_delimited_name_is_skipped_even_with_gm_license(self):
+        make_xcode(self.apps, "Xcode_26.6.app", "26.6")
+        make_xcode(self.apps, "Xcode 27.0 RC 2.app", "27.0", license_type="GM")
         self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
 
     def test_symlinked_duplicate_is_ignored(self):
