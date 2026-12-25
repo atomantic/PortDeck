@@ -3,50 +3,38 @@ import XCTest
 
 @MainActor
 final class CaptureComposerModelTests: XCTestCase {
-    func testOuterRejectionsPreserveBrainAndDictatedDailyLogDrafts() async throws {
-        for destination in CaptureDestination.allCases {
-            try await assertRejected(destination: destination, body: #"{"ok":false,"result":{"ok":true,"summary":"Server refused capture"}}"#)
+    func testOuterRejectionPreservesBrainDraft() async throws {
+        try await assertRejected(body: #"{"ok":false,"result":{"ok":true,"summary":"Server refused capture"}}"#)
+    }
+
+    func testToolRejectionPreservesBrainDraft() async throws {
+        try await assertRejected(body: #"{"ok":true,"result":{"ok":false,"summary":"Server refused capture"}}"#)
+    }
+
+    func testBrainRejectionWithoutUsefulSummaryHasFallback() async {
+        for result in [#"{"ok":false}"#, #"{"ok":false,"summary":"  "}"#] {
+            let model = draft()
+            await submit(model, body: "{\"ok\":true,\"result\":\(result)}")
+            assertRetained(model)
+            XCTAssertNil(model.acceptedCapture)
+            XCTAssertEqual(model.message?.0, "Could not capture to Brain.")
         }
     }
 
-    func testToolRejectionsPreserveBrainAndDictatedDailyLogDrafts() async throws {
-        for destination in CaptureDestination.allCases {
-            try await assertRejected(destination: destination, body: #"{"ok":true,"result":{"ok":false,"summary":"Server refused capture"}}"#)
-        }
-    }
-
-    func testRejectionWithoutUsefulSummaryHasFallbackForBothDestinations() async {
-        for destination in CaptureDestination.allCases {
-            for result in [#"{"ok":false}"#, #"{"ok":false,"summary":"  "}"#] {
-                let model = draft()
-                let transport = CaptureTransport(status: 200, body: "{\"ok\":true,\"result\":\(result)}")
-                await model.submit(to: instance, destination: destination, date: date,
-                                   api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
-                assertRetained(model)
-                XCTAssertNil(model.acceptedCapture)
-                XCTAssertEqual(model.message?.0, destination == .brain
-                               ? "Could not capture to Brain." : "Could not add to the daily log.")
-            }
-        }
-    }
-
-    func testAcceptedPaletteResponsesWithoutSummaryUseDestinationFallback() async throws {
-        for destination in CaptureDestination.allCases {
-            for result in [#"{"ok":true}"#, "{}"] {
-                let model = draft()
-                let transport = CaptureTransport(status: 200, body: "{\"ok\":true,\"result\":\(result)}")
-                await model.submit(to: instance, destination: destination, date: date,
-                                   api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
-                let summary = destination == .brain ? "Captured to Brain." : "Added to the daily log."
-                XCTAssertEqual(model.message?.0, summary)
-                XCTAssertEqual(model.message?.1, .success)
-                XCTAssertEqual(model.acceptedCapture?.summary, summary)
-                XCTAssertEqual(model.text, "")
-                XCTAssertEqual(model.transcript, "")
-                XCTAssertFalse(model.usedDictation)
-                XCTAssertFalse(model.isSubmitting)
-                try await assertRequest(transport, destination: destination)
-            }
+    func testAcceptedPaletteResponsesWithoutSummaryUseBrainFallback() async throws {
+        for result in [#"{"ok":true}"#, "{}"] {
+            let model = draft()
+            let transport = CaptureTransport(status: 200, body: "{\"ok\":true,\"result\":\(result)}")
+            await model.submit(to: instance, destination: .brain, date: date,
+                               api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
+            XCTAssertEqual(model.message?.0, "Captured to Brain.")
+            XCTAssertEqual(model.message?.1, .success)
+            XCTAssertEqual(model.acceptedCapture?.summary, "Captured to Brain.")
+            XCTAssertEqual(model.text, "")
+            XCTAssertEqual(model.transcript, "")
+            XCTAssertFalse(model.usedDictation)
+            XCTAssertFalse(model.isSubmitting)
+            try await assertRequest(transport)
         }
     }
 
@@ -83,30 +71,31 @@ final class CaptureComposerModelTests: XCTestCase {
         }
     }
 
-    func testAcceptedAndLegacyPaletteResponsesClearDraftForBothDestinations() async throws {
-        for destination in CaptureDestination.allCases {
-            for result in [#"{"ok":true,"summary":"Saved"}"#, #"{"summary":"Saved"}"#] {
-                let model = draft()
-                let transport = CaptureTransport(status: 200, body: "{\"ok\":true,\"result\":\(result)}")
-                await model.submit(to: instance, destination: destination, date: date,
-                                   api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
-                XCTAssertEqual(model.text, "")
-                XCTAssertEqual(model.transcript, "")
-                XCTAssertFalse(model.usedDictation)
-                XCTAssertFalse(model.isSubmitting)
-                XCTAssertEqual(model.message?.0, "Saved")
-                XCTAssertEqual(model.message?.1, .success)
-                try await assertRequest(transport, destination: destination)
-            }
+    func testAcceptedAndLegacyPaletteResponsesClearBrainDraft() async throws {
+        for result in [#"{"ok":true,"summary":"Saved"}"#, #"{"summary":"Saved"}"#] {
+            let model = draft()
+            let transport = CaptureTransport(status: 200, body: "{\"ok\":true,\"result\":\(result)}")
+            await model.submit(to: instance, destination: .brain, date: date,
+                               api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
+            XCTAssertEqual(model.text, "")
+            XCTAssertEqual(model.transcript, "")
+            XCTAssertFalse(model.usedDictation)
+            XCTAssertFalse(model.isSubmitting)
+            XCTAssertEqual(model.message?.0, "Saved")
+            XCTAssertEqual(model.message?.1, .success)
+            try await assertRequest(transport)
         }
     }
 
     func testHTTPAuthenticationAndDecodingFailuresRetainDraft() async {
-        for response in [(503, #"{"error":"Unavailable"}"#), (401, #"{"error":"Unauthorized"}"#), (200, "not json")] {
-            let model = draft()
-            await submit(model, status: response.0, body: response.1)
-            assertRetained(model)
-            XCTAssertFalse(model.message?.0.isEmpty ?? true)
+        for destination in CaptureDestination.allCases {
+            for response in [(503, #"{"error":"Unavailable"}"#), (401, #"{"error":"Unauthorized"}"#), (200, "not json")] {
+                let model = draft()
+                await submit(model, destination: destination, status: response.0, body: response.1)
+                assertRetained(model)
+                XCTAssertNil(model.acceptedCapture)
+                XCTAssertFalse(model.message?.0.isEmpty ?? true)
+            }
         }
     }
 
@@ -120,17 +109,27 @@ final class CaptureComposerModelTests: XCTestCase {
         XCTAssertNil(request)
     }
 
-    func testTypedDailyLogStillUsesDirectEndpointAndClearsOnSuccess() async throws {
+    func testTypedAndDictatedDailyLogUseStructuredAppendAndClearOnSuccess() async throws {
+        for dictated in [false, true] {
+            let model = draft()
+            model.usedDictation = dictated
+            let transport = gatedTransport(destination: .dailyLog, suspended: false)
+            await model.submit(to: instance, destination: .dailyLog, date: date,
+                               api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
+            XCTAssertEqual(model.text, "")
+            XCTAssertEqual(model.transcript, "")
+            XCTAssertFalse(model.usedDictation)
+            XCTAssertEqual(model.message?.0, "Added to the daily log for 2026-10-24.")
+            XCTAssertEqual(model.message?.1, .success)
+            try await assertSnapshot(transport, destination: .dailyLog, dictated: dictated)
+        }
+    }
+
+    func testDailyLogResponseForAnotherDayRetainsDraft() async {
         let model = draft()
-        model.usedDictation = false
-        let transport = CaptureTransport(status: 200, body: #"{"date":"2026-10-24","entry":"Remember this"}"#)
-        await model.submit(to: instance, destination: .dailyLog, date: date,
-                           api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
-        XCTAssertEqual(model.text, "")
-        XCTAssertEqual(model.transcript, "")
-        XCTAssertEqual(model.message?.1, .success)
-        let request = await transport.request
-        XCTAssertEqual(request?.url?.path, "/api/brain/daily-log/2026-10-24/append")
+        await submit(model, destination: .dailyLog, body: #"{"date":"2026-10-23","entry":"Remember this"}"#)
+        assertRetained(model)
+        XCTAssertNil(model.acceptedCapture)
     }
 
     func testSuspendedAcceptanceClearsUntouchedDraftAndPostsOriginalSnapshotExactlyOnce() async throws {
@@ -139,7 +138,7 @@ final class CaptureComposerModelTests: XCTestCase {
                 let model = draft()
                 model.usedDictation = dictated
                 let profile = instance
-                let transport = gatedTransport(destination: destination, dictated: dictated)
+                let transport = gatedTransport(destination: destination)
                 let api = PortOSAPIClient(transport: transport)
                 let credentials = CaptureCredentials(expectedProfileID: profile.localID)
                 let submission = Task {
@@ -251,7 +250,7 @@ final class CaptureComposerModelTests: XCTestCase {
                 XCTAssertEqual(model.acceptedCapture?.destination, .dailyLog)
                 XCTAssertEqual(model.acceptedCapture?.date, "2026-10-24")
                 XCTAssertEqual(model.acceptedCapture?.attribution, "Capture · Daily Log for 2026-10-24")
-                XCTAssertEqual(model.acceptedCapture?.summary, "Saved")
+                XCTAssertEqual(model.acceptedCapture?.summary, "Added to the daily log for 2026-10-24.")
                 try await assertSnapshot(transport, destination: .dailyLog, dictated: true)
                 // Selection changes after completion also retain the accepted receipt.
                 model.selection = .init(profileID: UUID(), destination: .brain, date: date)
@@ -286,7 +285,7 @@ final class CaptureComposerModelTests: XCTestCase {
                 let model = draft()
                 model.usedDictation = dictated
                 let profile = instance
-                let transport = gatedTransport(destination: destination, dictated: dictated)
+                let transport = gatedTransport(destination: destination)
                 let api = PortOSAPIClient(transport: transport)
                 let submission = Task {
                     await model.submit(to: profile, destination: destination, date: date,
@@ -316,17 +315,17 @@ final class CaptureComposerModelTests: XCTestCase {
         }
     }
 
-    private func gatedTransport(destination: CaptureDestination = .brain, dictated: Bool = true) -> CaptureTransport {
-        let body = destination == .dailyLog && !dictated
+    private func gatedTransport(destination: CaptureDestination = .brain, suspended: Bool = true) -> CaptureTransport {
+        let body = destination == .dailyLog
             ? #"{"date":"2026-10-24","entry":"Remember this"}"#
             : #"{"ok":true,"result":{"ok":true,"summary":"Saved"}}"#
-        return CaptureTransport(status: 200, body: body, suspended: true)
+        return CaptureTransport(status: 200, body: body, suspended: suspended)
     }
 
     private func assertSnapshot(_ transport: CaptureTransport, destination: CaptureDestination, dictated: Bool) async throws {
         let count = await transport.requestCount
         XCTAssertEqual(count, 1)
-        if destination == .dailyLog && !dictated {
+        if destination == .dailyLog {
             let request = await transport.request
             XCTAssertEqual(request?.url?.host, "capture.example")
             XCTAssertEqual(request?.url?.path, "/api/brain/daily-log/2026-10-24/append")
@@ -334,20 +333,20 @@ final class CaptureComposerModelTests: XCTestCase {
             let body = try XCTUnwrap(request?.httpBody)
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
             XCTAssertEqual(json["text"] as? String, "Remember this")
-            XCTAssertEqual(json["source"] as? String, "text")
+            XCTAssertEqual(json["source"] as? String, dictated ? "voice" : "text")
         } else {
-            try await assertRequest(transport, destination: destination)
+            try await assertRequest(transport)
         }
     }
 
-    private func assertRejected(destination: CaptureDestination, body: String) async throws {
+    private func assertRejected(body: String) async throws {
         let model = draft()
         let transport = CaptureTransport(status: 200, body: body)
-        await model.submit(to: instance, destination: destination, date: date,
+        await model.submit(to: instance, destination: .brain, date: date,
                            api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
         assertRetained(model)
         XCTAssertEqual(model.message?.0, "Server refused capture")
-        try await assertRequest(transport, destination: destination)
+        try await assertRequest(transport)
     }
 
     private func assertRetained(_ model: CaptureComposerModel, file: StaticString = #filePath, line: UInt = #line) {
@@ -358,20 +357,19 @@ final class CaptureComposerModelTests: XCTestCase {
         XCTAssertFalse(model.isSubmitting, file: file, line: line)
     }
 
-    private func assertRequest(_ transport: CaptureTransport, destination: CaptureDestination) async throws {
+    private func assertRequest(_ transport: CaptureTransport) async throws {
         let request = await transport.request
         XCTAssertEqual(request?.url?.host, "capture.example")
-        XCTAssertEqual(request?.url?.path, destination == .brain ? "/api/palette/action/brain_capture" : "/api/palette/action/daily_log_append")
+        XCTAssertEqual(request?.url?.path, "/api/palette/action/brain_capture")
         XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer capture-session")
         let body = try XCTUnwrap(request?.httpBody)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let args = try XCTUnwrap(json["args"] as? [String: Any])
         XCTAssertEqual(args["text"] as? String, "Remember this")
-        if destination == .dailyLog { XCTAssertEqual(args["date"] as? String, "2026-10-24") }
     }
 
-    private func submit(_ model: CaptureComposerModel, status: Int = 200, body: String) async {
-        await model.submit(to: instance, destination: .brain, date: date,
+    private func submit(_ model: CaptureComposerModel, destination: CaptureDestination = .brain, status: Int = 200, body: String) async {
+        await model.submit(to: instance, destination: destination, date: date,
                            api: PortOSAPIClient(transport: CaptureTransport(status: status, body: body)), credentials: CaptureCredentials())
     }
 

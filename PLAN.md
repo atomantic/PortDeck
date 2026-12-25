@@ -44,7 +44,7 @@ PortDeck is the iOS companion for PortOS. Its integration contract is PortOS [`d
 
 - [x] Brain capture through the palette bridge
 - [x] Typed Daily Log append through the structured direct route
-- [x] On-device dictated Daily Log append through `daily_log_append`
+- [x] On-device dictated Daily Log append through the same structured direct route
 - [x] Load the live native action surface from `GET /api/palette/manifest`
 - [x] Generate fields from each action's JSON parameter schema
 - [x] Confirm actions PortOS marks destructive

@@ -4,7 +4,8 @@ struct AddFederationPeerView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     let instance: PortOSInstance
-    let onAdded: () -> Void
+    /// Receives the new peer's ID and a warning when the peer was created but making it mutual failed.
+    let onAdded: (_ peerID: String, _ mutualWarning: String?) -> Void
 
     @State private var name = ""
     @State private var address = ""
@@ -73,19 +74,20 @@ struct AddFederationPeerView: View {
                 throw PortOSEndpointError.invalidPort
             }
             let currentPassword = try appState.credentials.password(for: instance.localID)
-            let peer = try await appState.api.addPeer(
-                address: address.trimmingCharacters(in: .whitespacesAndNewlines),
-                host: host.trimmingCharacters(in: .whitespacesAndNewlines),
-                port: portNumber,
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                peerPassword: peerPassword,
+            let result = try await FederationPeerSetup(api: appState.api).add(
+                FederationPeerSetup.PeerRequest(
+                    address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                    host: host.trimmingCharacters(in: .whitespacesAndNewlines),
+                    port: portNumber,
+                    name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                    peerPassword: peerPassword
+                ),
+                makeMutual: makeMutual,
                 baseURL: baseURL,
-                password: currentPassword
+                password: currentPassword,
+                instanceName: instance.displayName
             )
-            if makeMutual {
-                _ = try? await appState.api.connect(peerID: peer.id, baseURL: baseURL, password: currentPassword)
-            }
-            onAdded()
+            onAdded(result.peer.id, result.mutualWarning)
             dismiss()
         } catch {
             errorMessage = error.portOSDescription(instanceName: instance.displayName)

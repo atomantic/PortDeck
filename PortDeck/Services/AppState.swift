@@ -318,6 +318,7 @@ final class AppState {
                 selectedInstanceID = remaining.first?.localID
             }
         } catch {
+            await fleetSyncCoordinator.worker.restoreSession(revokedSession, for: route.endpoint)
             try await fleetSyncCoordinator.worker.restore(compensation)
             throw error
         }
