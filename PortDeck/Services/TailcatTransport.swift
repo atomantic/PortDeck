@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PortDeckTailcat
 
 struct TailcatAddressSummary: Decodable, Sendable {
@@ -74,7 +75,10 @@ actor TailcatTunnelPool {
     nonisolated let store: any TailcatConnectionStoring
     private let factory: any TailcatTunnelCreating
     private var drafts: [UUID: TailcatConnection] = [:]
-    private var tunnels: [UUID: (TailcatConnection, any TailcatLocalTunnel)] = [:]
+    private var tunnels: [UUID: (TailcatConnection, any TailcatLocalTunnel, removals: Int)] = [:]
+    /// Pairings removed per profile. A pooled tunnel records the count it was last
+    /// routed under, which tells it apart from the tunnel of a later pairing.
+    private nonisolated let removals = OSAllocatedUnfairLock(initialState: [UUID: Int]())
 
     init(
         store: any TailcatConnectionStoring = KeychainTailcatConnectionStore(),
@@ -119,6 +123,11 @@ actor TailcatTunnelPool {
 
     nonisolated func removeSavedConnection(for profileID: UUID) throws {
         try store.removeConnection(for: profileID)
+        removals.withLock { $0[profileID, default: 0] += 1 }
+    }
+
+    private nonisolated func removalCount(for profileID: UUID) -> Int {
+        removals.withLock { $0[profileID, default: 0] }
     }
 
     func disconnect(_ profileID: UUID) {
@@ -130,16 +139,10 @@ actor TailcatTunnelPool {
     /// so a re-paired profile gets its own tunnel, which this never closes.
     func retire(_ profileID: UUID, previous: TailcatConnection?, revoke: (@Sendable () async -> Void)?) async {
         var tunnel: (any TailcatLocalTunnel)?
-        // Take the pooled tunnel before suspending, unless the profile was paired again.
-        if drafts[profileID] == nil, let open = tunnels[profileID] {
-            let isRemoved: Bool
-            // An unreadable store leaves only the removed pairing's own tunnel safe to take.
-            do { isRemoved = try store.connection(for: profileID) == nil }
-            catch { isRemoved = open.0 == previous }
-            if isRemoved {
-                tunnels[profileID] = nil
-                if open.0 == previous { tunnel = open.1 } else { open.1.close() }
-            }
+        // Take the removed pairing's tunnel before suspending. A later pairing's stays.
+        if let open = tunnels[profileID], open.removals != removalCount(for: profileID) {
+            tunnels[profileID] = nil
+            if open.0 == previous { tunnel = open.1 } else { open.1.close() }
         }
         if tunnel == nil, revoke != nil, let previous {
             tunnel = try? factory.open(connection: previous, privateKey: store.devicePrivateKey())
@@ -152,7 +155,7 @@ actor TailcatTunnelPool {
     }
 
     func disconnectAll() {
-        for (_, tunnel) in tunnels.values { tunnel.close() }
+        for entry in tunnels.values { entry.1.close() }
         tunnels.removeAll()
     }
 
@@ -161,6 +164,8 @@ actor TailcatTunnelPool {
         if let retired = Self.retired, retired.profileID == profileID {
             return try localRoute(url, through: retired.tunnel)
         }
+        // Read before the pairing, so a removal in between leaves this tunnel retirable.
+        let removalCount = removalCount(for: profileID)
         guard let connection = try drafts[profileID] ?? store.connection(for: profileID) else {
             throw TailcatError.missingPairing
         }
@@ -170,8 +175,8 @@ actor TailcatTunnelPool {
         } else {
             disconnect(profileID)
             tunnel = try factory.open(connection: connection, privateKey: store.devicePrivateKey())
-            tunnels[profileID] = (connection, tunnel)
         }
+        tunnels[profileID] = (connection, tunnel, removalCount)
         return try localRoute(url, through: tunnel)
     }
 

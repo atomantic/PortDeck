@@ -517,18 +517,12 @@ extension TailcatTransportTests {
         await pool.retire(id, previous: pairing) {}
         XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
 
-        // With an unreadable store, another pairing's tunnel is left alone...
-        var replacement = pairing
-        replacement.password = "replacement-password"
-        try store.setConnection(replacement, for: id)
-        _ = try await pool.route(url)
+        // Nor is it mistaken for the removed one when the store cannot be read.
         keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]
-        await pool.retire(id, previous: pairing) {}
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1, 0, 1])
-        // ...while the retired pairing's own tunnel is still closed.
-        keychain.failures = [.init(operation: .read, status: errSecInteractionNotAllowed)]
-        await pool.retire(id, previous: replacement) {}
-        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1, 1, 1])
+        await pool.retire(id, previous: pairing, revoke: nil)
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
+        await pool.disconnectAll()
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1])
     }
 
     /// A removable Tailcat profile with a session, recording logout and tunnel close.
