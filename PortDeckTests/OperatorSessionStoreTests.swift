@@ -129,6 +129,95 @@ final class OperatorSessionStoreTests: XCTestCase {
         let stored = await store.token(for: key)
         XCTAssertNil(stored, "A login superseded by removal must not be persisted")
     }
+
+    func testAccessGroupIsolatesCollidingSharedDraftsItemsAndFailsClosedWhenMissing() throws {
+        let client = InMemoryKeychainItemClient()
+        let privateGroup = "TEAM.net.shadowpuppet.PortDeck"
+        let sharedGroup = "TEAM.net.shadowpuppet.PortDeck.shared-drafts"
+        let keychain = OperatorSessionKeychain(client: client, service: service, accessGroup: privateGroup)
+        let poisoned = Data("shared-draft-session".utf8)
+        client.seed(service: service, account: key, data: poisoned, synchronizable: false, accessGroup: sharedGroup)
+
+        XCTAssertNil(try keychain.token(for: key))
+        try keychain.setToken("private-session", for: key)
+        XCTAssertEqual(try keychain.token(for: key), "private-session")
+        XCTAssertEqual(client.attributes(service: service, account: key, synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisoned)
+
+        try keychain.removeToken(for: key)
+        XCTAssertNil(try keychain.token(for: key))
+        XCTAssertEqual(client.attributes(service: service, account: key, synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisoned)
+        XCTAssertTrue(client.calls.allSatisfy { $0.query[kSecAttrAccessGroup as String] as? String == privateGroup })
+
+        for missing in [nil, ""] as [String?] {
+            let unconfiguredClient = InMemoryKeychainItemClient()
+            let unconfigured = OperatorSessionKeychain(client: unconfiguredClient, service: service, accessGroup: missing)
+            XCTAssertThrowsError(try unconfigured.token(for: key)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.setToken("x", for: key)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.removeToken(for: key)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertTrue(unconfiguredClient.calls.isEmpty)
+        }
+    }
+
+    func testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
+        let uniqueService = "OperatorSessionStoreTests.\(UUID().uuidString)"
+        let (_, draftGroup) = try requireNativeKeychainAccessGroups(service: uniqueService, synchronizable: false)
+        let client = SystemKeychainItemClient()
+
+        let poisoned = Data("shared-draft-session".utf8)
+        let draftQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: uniqueService,
+            kSecAttrAccount as String: key,
+            kSecAttrSynchronizable as String: false
+        ]
+        var draftInsert = draftQuery
+        draftInsert[kSecValueData as String] = poisoned
+        draftInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        XCTAssertEqual(client.add(draftInsert), errSecSuccess)
+
+        let legacyKey = "https://legacy.tail123.ts.net:5555"
+        let legacyQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: uniqueService,
+            kSecAttrAccount as String: legacyKey,
+            kSecAttrSynchronizable as String: false
+        ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = Data("legacy-session".utf8)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
+
+        let keychain = OperatorSessionKeychain(client: client, service: uniqueService)
+        defer {
+            _ = client.delete(draftQuery)
+            _ = client.delete(legacyQuery)
+            _ = try? keychain.removeToken(for: key)
+            _ = try? keychain.removeToken(for: legacyKey)
+        }
+
+        XCTAssertEqual(try keychain.token(for: legacyKey), "legacy-session")
+        try keychain.setToken("legacy-session-updated", for: legacyKey)
+        XCTAssertEqual(try keychain.token(for: legacyKey), "legacy-session-updated")
+
+        XCTAssertNil(try keychain.token(for: key))
+        try keychain.setToken("private-session", for: key)
+        XCTAssertEqual(try keychain.token(for: key), "private-session")
+        try keychain.removeToken(for: key)
+
+        var draftRead = draftQuery
+        draftRead[kSecReturnData as String] = true
+        draftRead[kSecMatchLimit as String] = kSecMatchLimitOne
+        let result = client.copyMatching(draftRead)
+        XCTAssertEqual(result.status, errSecSuccess)
+        XCTAssertEqual(result.item as? Data, poisoned)
+    }
 }
 
 /// Shared operator-session doubles for transport-level tests.

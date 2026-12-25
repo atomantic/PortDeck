@@ -17,7 +17,8 @@ def results():
             suites.setdefault(suite, []).append({"nodeType": "Test Case", "name": method, "result": "Passed", "durationInSeconds": 0.1})
         bundles.append({"nodeType": "Unit test bundle" if bundle == "PortDeckTests" else "UI test bundle", "name": bundle,
                         "children": [{"nodeType": "Test Suite", "name": suite, "children": cases} for suite, cases in suites.items()]})
-    return {"failedTests": 0, "skippedTests": 0, "passedTests": 6, "totalTestCount": 6}, {"testNodes": bundles}
+    total = len(ci.NATIVE_TESTS) + len(ci.UI_TESTS)
+    return {"failedTests": 0, "skippedTests": 0, "passedTests": total, "totalTestCount": total}, {"testNodes": bundles}
 
 
 class SimulatorSelectionTests(unittest.TestCase):
@@ -35,7 +36,7 @@ class SimulatorSelectionTests(unittest.TestCase):
 class CoverageGateTests(unittest.TestCase):
     def test_accepts_explicit_native_and_ui_passes(self):
         summary, tree = results()
-        self.assertEqual(len(ci.verify_results(summary, tree)), 6)
+        self.assertEqual(len(ci.verify_results(summary, tree)), len(ci.NATIVE_TESTS) + len(ci.UI_TESTS))
 
     def test_rejects_missing_native_even_when_aggregate_counts_pass(self):
         summary, tree = results()
@@ -63,7 +64,7 @@ class CoverageGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             ci.verify_results(summary, tree)
         summary, tree = results()
-        summary["totalTestCount"] = summary["passedTests"] = 7
+        summary["totalTestCount"] = summary["passedTests"] = len(ci.NATIVE_TESTS) + len(ci.UI_TESTS) + 1
         with self.assertRaisesRegex(ValueError, "disagree"):
             ci.verify_results(summary, tree)
 

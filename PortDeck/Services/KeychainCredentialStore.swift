@@ -17,11 +17,13 @@ extension CredentialStore {
 enum CredentialStoreError: LocalizedError {
     case keychain(OSStatus)
     case invalidData
+    case missingAccessGroup
 
     var errorDescription: String? {
         switch self {
         case .keychain(let status): "Keychain operation failed (\(status))."
         case .invalidData: "The saved secure data could not be read."
+        case .missingAccessGroup: "Keychain access group is not configured."
         }
     }
 }
@@ -29,17 +31,20 @@ enum CredentialStoreError: LocalizedError {
 final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     private let keychain: any KeychainItemClient
     private let service: String
+    private let accessGroup: String?
     private let iCloudEnabled: @Sendable () -> Bool
 
     init(
         service: String = "net.shadowpuppet.PortDeck.portos-password",
         keychain: any KeychainItemClient = SystemKeychainItemClient(),
+        accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "PrivateKeychainAccessGroup") as? String,
         iCloudEnabled: @escaping @Sendable () -> Bool = {
             UserDefaults.standard.bool(forKey: AppState.iCloudSyncKey)
         }
     ) {
         self.keychain = keychain
         self.service = service
+        self.accessGroup = accessGroup
         self.iCloudEnabled = iCloudEnabled
     }
 
@@ -97,7 +102,7 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     private func readPassword(for instanceID: UUID, synchronizable: Bool) throws -> String? {
-        var query = baseQuery(instanceID, synchronizable: synchronizable)
+        var query = try baseQuery(instanceID, synchronizable: synchronizable)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         let (status, item) = keychain.copyMatching(query)
@@ -111,7 +116,7 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
 
     private func writePassword(_ password: String, for instanceID: UUID, synchronizable: Bool) throws {
         let data = Data(password.utf8)
-        let query = baseQuery(instanceID, synchronizable: synchronizable)
+        let query = try baseQuery(instanceID, synchronizable: synchronizable)
         let update = [kSecValueData as String: data]
         let updateStatus = keychain.update(query, attributes: update)
         if updateStatus == errSecSuccess { return }
@@ -127,15 +132,19 @@ final class KeychainCredentialStore: CredentialStore, @unchecked Sendable {
     }
 
     private func deletePassword(for instanceID: UUID, synchronizable: Bool) throws {
-        let status = keychain.delete(baseQuery(instanceID, synchronizable: synchronizable))
+        let status = keychain.delete(try baseQuery(instanceID, synchronizable: synchronizable))
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw CredentialStoreError.keychain(status)
         }
     }
 
-    private func baseQuery(_ instanceID: UUID, synchronizable: Bool) -> [String: Any] {
-        [
+    private func baseQuery(_ instanceID: UUID, synchronizable: Bool) throws -> [String: Any] {
+        guard let accessGroup, !accessGroup.isEmpty else {
+            throw CredentialStoreError.missingAccessGroup
+        }
+        return [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: accessGroup,
             kSecAttrService as String: service,
             kSecAttrAccount as String: instanceID.uuidString,
             kSecAttrSynchronizable as String: synchronizable

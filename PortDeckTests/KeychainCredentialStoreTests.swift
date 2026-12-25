@@ -244,6 +244,106 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertEqual(try store.password(for: first), "native replacement")
     }
 
+    func testAccessGroupIsolatesCollidingSharedDraftsItemsAndFailsClosedWhenMissing() throws {
+        let client = InMemoryKeychainItemClient()
+        let privateGroup = "TEAM.net.shadowpuppet.PortDeck"
+        let sharedGroup = "TEAM.net.shadowpuppet.PortDeck.shared-drafts"
+        let store = KeychainCredentialStore(
+            service: service,
+            keychain: client,
+            accessGroup: privateGroup,
+            iCloudEnabled: { false }
+        )
+        let id = UUID()
+        let poisoned = Data("shared-draft-poison".utf8)
+        client.seed(service: service, account: id.uuidString, data: poisoned, synchronizable: false, accessGroup: sharedGroup)
+        client.seed(service: service, account: id.uuidString, data: poisoned, synchronizable: true, accessGroup: sharedGroup)
+
+        XCTAssertNil(try store.password(for: id))
+        try store.setPassword("private-secret", for: id)
+        XCTAssertEqual(try store.password(for: id), "private-secret")
+        XCTAssertEqual(client.attributes(service: service, account: id.uuidString, synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisoned)
+        XCTAssertEqual(client.attributes(service: service, account: id.uuidString, synchronizable: true, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisoned)
+
+        try store.removePassword(for: id)
+        try store.discardDeviceFallback(for: id)
+        XCTAssertEqual(client.attributes(service: service, account: id.uuidString, synchronizable: false, accessGroup: sharedGroup)?[kSecValueData as String] as? Data, poisoned)
+        XCTAssertTrue(client.calls.allSatisfy { $0.query[kSecAttrAccessGroup as String] as? String == privateGroup })
+
+        for missing in [nil, ""] as [String?] {
+            let unconfiguredClient = InMemoryKeychainItemClient()
+            let unconfigured = KeychainCredentialStore(service: service, keychain: unconfiguredClient, accessGroup: missing, iCloudEnabled: { false })
+            XCTAssertThrowsError(try unconfigured.password(for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.setPassword("x", for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertThrowsError(try unconfigured.discardDeviceFallback(for: id)) { error in
+                guard case CredentialStoreError.missingAccessGroup = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            XCTAssertTrue(unconfiguredClient.calls.isEmpty)
+        }
+    }
+
+    func testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility() throws {
+        let (_, draftGroup) = try requireNativeKeychainAccessGroups(service: service, synchronizable: false)
+        let client = SystemKeychainItemClient()
+
+        let collidingID = UUID()
+        let legacyID = UUID()
+        let poisoned = Data("shared-draft-password".utf8)
+        let draftQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: draftGroup,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: collidingID.uuidString,
+            kSecAttrSynchronizable as String: false
+        ]
+        var draftInsert = draftQuery
+        draftInsert[kSecValueData as String] = poisoned
+        draftInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        XCTAssertEqual(client.add(draftInsert), errSecSuccess)
+
+        // Simulate a pre-fix item added without kSecAttrAccessGroup (lands in default private group).
+        let legacyQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: legacyID.uuidString,
+            kSecAttrSynchronizable as String: false
+        ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = Data("legacy-password".utf8)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
+
+        let store = KeychainCredentialStore(service: service, iCloudEnabled: { false })
+        defer {
+            _ = client.delete(draftQuery)
+            _ = client.delete(legacyQuery)
+            _ = try? store.discardDeviceFallback(for: collidingID)
+            _ = try? store.discardDeviceFallback(for: legacyID)
+        }
+
+        // Legacy default-group item remains readable and updatable without migration.
+        XCTAssertEqual(try store.password(for: legacyID), "legacy-password")
+        try store.setPassword("legacy-updated", for: legacyID)
+        XCTAssertEqual(try store.password(for: legacyID), "legacy-updated")
+
+        // Colliding shared-drafts item is neither read, overwritten, nor deleted.
+        XCTAssertNil(try store.password(for: collidingID))
+        try store.setPassword("private-password", for: collidingID)
+        XCTAssertEqual(try store.password(for: collidingID), "private-password")
+        try store.discardDeviceFallback(for: collidingID)
+
+        var draftRead = draftQuery
+        draftRead[kSecReturnData as String] = true
+        draftRead[kSecMatchLimit as String] = kSecMatchLimitOne
+        let result = client.copyMatching(draftRead)
+        XCTAssertEqual(result.status, errSecSuccess)
+        XCTAssertEqual(result.item as? Data, poisoned)
+    }
+
     private func makeStore(_ client: InMemoryKeychainItemClient, enabled: Bool = false) -> KeychainCredentialStore {
         KeychainCredentialStore(service: service, keychain: client, iCloudEnabled: { enabled })
     }

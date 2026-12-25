@@ -13,7 +13,11 @@ from select_ios_simulator import select_ios_simulator
 
 NATIVE_TESTS = (
     "KeychainCredentialStoreTests/testNativeDeviceOnlyRoundTripUsesUniqueServiceAndCleansUpItsOwnItems()",
+    "KeychainCredentialStoreTests/testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility()",
+    "OperatorSessionStoreTests/testNativeAccessGroupIsolationAndLegacyDefaultGroupCompatibility()",
     "TailcatTransportTests/testNativeTailcatKeychainRoundTrip()",
+    "TailcatTransportTests/testNativeTailcatAccessGroupIsolationAndLegacyDefaultGroupCompatibility()",
+    "ICloudFleetSyncStoreTests/testNativeFleetSyncAccessGroupIsolationAndLegacyDefaultGroupCompatibility()",
 )
 UI_TESTS = tuple(f"PortDeckUITests/{name}()" for name in (
     "testOfflineDemoCanBeEnteredAndExited",
@@ -124,7 +128,7 @@ def main():
         metrics["tests"] = verify_results(summary, report)
         metrics["passed_tests"] = summary["passedTests"]
         metrics["xctest_body_seconds"] = sum(n["seconds"] or 0 for n in metrics["tests"].values())
-        print(f"Verified {summary['passedTests']} passed, zero skipped; both native keychain tests and all four UI smoke tests passed.", flush=True)
+        print(f"Verified {summary['passedTests']} passed, zero skipped; all {len(NATIVE_TESTS)} native keychain tests and all {len(UI_TESTS)} UI smoke tests passed.", flush=True)
     finally:
         (EVIDENCE / "timings.json").write_text(json.dumps(metrics, indent=2) + "\n")
         lines = ["## Simulator test phases", "", "| Phase | Seconds | Status |", "| --- | ---: | --- |"]
