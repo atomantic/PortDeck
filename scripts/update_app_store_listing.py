@@ -77,7 +77,7 @@ def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
     text = PROJECT_FILE.read_text()
-    keys = re.findall(r"^[ \t]*MARKETING_VERSION[ \t]*:", text, re.MULTILINE)
+    keys = re.findall(r"""^[ \t]*["']?MARKETING_VERSION["']?[ \t]*:""", text, re.MULTILINE)
     values = [
         match.group(1) or match.group(2) or match.group(3)
         for match in MARKETING_VERSION_PATTERN.finditer(text)
