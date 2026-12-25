@@ -23,7 +23,11 @@ API_ROOT = "https://api.appstoreconnect.apple.com/v1"
 DEFAULT_BUNDLE_ID = "net.shadowpuppet.PortDeck"
 DEFAULT_CONTACT_SOURCE_BUNDLE_ID = "net.shadowpuppet.EscapeMint"
 DEFAULT_LOCALE = "en-US"
-DEFAULT_VERSION = "1.0"
+PROJECT_FILE = Path(__file__).resolve().parent.parent / "project.yml"
+MARKETING_VERSION_PATTERN = re.compile(
+    r"""^[ \t]*MARKETING_VERSION:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s#]*))?[ \t]*(?:#.*)?$""",
+    re.MULTILINE,
+)
 SCREENSHOT_SPECS = {
     "APP_IPHONE_67": Path("screenshots/en/iphone_6.9"),
     "APP_IPAD_PRO_3GEN_129": Path("screenshots/en/ipad_13"),
@@ -67,6 +71,18 @@ def load_env(path: Path) -> dict[str, str]:
         key, value = line.split("=", 1)
         values[key.strip()] = value.strip().strip('"').strip("'")
     return values
+
+
+def read_marketing_version() -> str:
+    if not PROJECT_FILE.exists():
+        raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
+    match = MARKETING_VERSION_PATTERN.search(PROJECT_FILE.read_text())
+    if not match:
+        raise RuntimeError(f"MARKETING_VERSION not found in {PROJECT_FILE}")
+    version = next((group for group in match.groups() if group is not None), "").strip()
+    if not version:
+        raise RuntimeError(f"MARKETING_VERSION has no value in {PROJECT_FILE}")
+    return version
 
 
 def b64url(data: bytes) -> bytes:
@@ -412,7 +428,9 @@ def find_build(client: AppStoreConnect, app_id: str, build_number: str) -> dict[
     return first(response, f"valid build {build_number}")
 
 
-def attach_build(client: AppStoreConnect, version_id: str, app_id: str, build_number: str) -> None:
+def attach_build(
+    client: AppStoreConnect, version_id: str, app_id: str, build_number: str, version_string: str
+) -> None:
     build = find_build(client, app_id, build_number)
     client.patch(
         f"/appStoreVersions/{version_id}",
@@ -426,7 +444,7 @@ def attach_build(client: AppStoreConnect, version_id: str, app_id: str, build_nu
             }
         },
     )
-    print(f"Selected build {build_number} for App Store version {DEFAULT_VERSION}")
+    print(f"Selected build {build_number} for App Store version {version_string}")
 
 
 def upload_operation(operation: dict[str, Any], screenshot_path: Path) -> None:
@@ -601,7 +619,10 @@ def upload_screenshot_sets(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle-id", default=DEFAULT_BUNDLE_ID)
-    parser.add_argument("--version", default=DEFAULT_VERSION)
+    parser.add_argument(
+        "--version",
+        help="App Store version string (default: MARKETING_VERSION in project.yml)",
+    )
     parser.add_argument("--locale", default=DEFAULT_LOCALE)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--metadata-file", type=Path, default=Path("APP_STORE_METADATA.md"))
@@ -617,6 +638,7 @@ def main() -> int:
         help="Copies only App Review contact fields; no credentials are copied",
     )
     args = parser.parse_args()
+    version_string = args.version if args.version is not None else read_marketing_version()
 
     metadata = parse_metadata(args.metadata_file)
     env = load_env(args.env_file)
@@ -627,7 +649,7 @@ def main() -> int:
     app = find_app(client, args.bundle_id)
     app_info = find_app_info(client, app["id"])
     info_localization = find_app_info_localization(client, app_info["id"], args.locale)
-    version = find_version(client, app["id"], args.version)
+    version = find_version(client, app["id"], version_string)
     version_localization = find_version_localization(client, version["id"], args.locale)
 
     update_listing(
@@ -656,7 +678,7 @@ def main() -> int:
             args.replace_screenshots,
         )
     if args.build_number:
-        attach_build(client, version["id"], app["id"], args.build_number)
+        attach_build(client, version["id"], app["id"], args.build_number, version_string)
     print(f"App Store listing updated for Apple ID {app['id']}")
     return 0
 
