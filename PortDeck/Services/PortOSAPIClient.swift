@@ -13,6 +13,11 @@ struct OriginBoundTransport: HTTPTransport {
     private static let uncached: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
+        // Set-Cookie headers are host-scoped, so a stored cookie would reach other
+        // ports on the same host and outlive the profile that received it.
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
     }()
 
@@ -237,8 +242,7 @@ struct PortOSAPIClient: Sendable {
     @discardableResult
     func revokeSession(baseURL: URL, token: String?) -> Task<Void, Never>? {
         guard let token, let url = try? makeURL(baseURL: baseURL, path: "/api/auth/logout") else { return nil }
-        var request = makeRequest(url: url, method: "POST", body: Data("{}".utf8), token: token)
-        request.httpShouldHandleCookies = false
+        let request = makeRequest(url: url, method: "POST", body: Data("{}".utf8), token: token)
         let transport = transport
         return Task { _ = try? await transport.data(for: request) }
     }
@@ -517,10 +521,7 @@ struct PortOSAPIClient: Sendable {
 
     private func openSession(baseURL: URL, password: String) async throws -> String {
         let url = try makeURL(baseURL: baseURL, path: "/api/auth/login")
-        var request = makeRequest(url: url, method: "POST", body: try encoder.encode(LoginRequest(password: password)), token: nil)
-        // The token is read from the response and kept per profile, never in
-        // HTTPCookieStorage.shared, which would mix instances that share a host.
-        request.httpShouldHandleCookies = false
+        let request = makeRequest(url: url, method: "POST", body: try encoder.encode(LoginRequest(password: password)), token: nil)
         let (_, response) = try await send(request, passwordFree: false)
         guard let token = Self.sessionToken(from: response) else { throw PortOSAPIError.missingSession }
         return token
@@ -528,6 +529,9 @@ struct PortOSAPIClient: Sendable {
 
     private func makeRequest(url: URL, method: String, body: Data?, token: String?) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 15)
+        // The token is read from login's Set-Cookie header and kept per profile, never
+        // in HTTPCookieStorage.shared, which would mix instances that share a host.
+        request.httpShouldHandleCookies = false
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Accept")
