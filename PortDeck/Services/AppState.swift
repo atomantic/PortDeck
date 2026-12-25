@@ -321,10 +321,7 @@ final class AppState {
             try await fleetSyncCoordinator.worker.restore(compensation)
             throw error
         }
-        if let sessionURL {
-            api.revokeSession(baseURL: sessionURL, token: revokedSession)
-        }
-        secureRemoval.disconnectAfterPersistence()
+        secureRemoval.revokeAfterPersistence(baseURL: sessionURL, token: revokedSession, api: api)
     }
 
     private func reconcileSelectedInstance(modelContext: ModelContext) throws {

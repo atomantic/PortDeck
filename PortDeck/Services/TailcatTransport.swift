@@ -69,6 +69,8 @@ struct TailcatLocalRoute: Sendable {
 /// health and instance-password validation succeed and the user saves the profile.
 actor TailcatTunnelPool {
     static let shared = TailcatTunnelPool()
+    /// A removed profile's tunnel, routable only by the task revoking its session.
+    @TaskLocal private static var retired: (profileID: UUID, tunnel: any TailcatLocalTunnel)?
     nonisolated let store: any TailcatConnectionStoring
     private let factory: any TailcatTunnelCreating
     private var drafts: [UUID: TailcatConnection] = [:]
@@ -123,14 +125,37 @@ actor TailcatTunnelPool {
         tunnels.removeValue(forKey: profileID)?.1.close()
     }
 
+    /// Runs `revoke` over a removed profile's tunnel, opening one from its captured
+    /// pairing if necessary, then closes it. Nothing is saved or added to the pool,
+    /// so a re-paired profile gets its own tunnel, which this never closes.
+    func retire(_ profileID: UUID, previous: TailcatConnection?, revoke: (@Sendable () async -> Void)?) async {
+        var tunnel: (any TailcatLocalTunnel)?
+        // Take the pooled tunnel before suspending, unless the profile was paired again.
+        if drafts[profileID] == nil, (try? store.connection(for: profileID)) == nil,
+           let open = tunnels.removeValue(forKey: profileID) {
+            if open.0 == previous { tunnel = open.1 } else { open.1.close() }
+        }
+        if tunnel == nil, revoke != nil, let previous {
+            tunnel = try? factory.open(connection: previous, privateKey: store.devicePrivateKey())
+        }
+        guard let tunnel else { return }
+        defer { tunnel.close() }
+        if let revoke {
+            await Self.$retired.withValue((profileID, tunnel)) { await revoke() }
+        }
+    }
+
     func disconnectAll() {
         for (_, tunnel) in tunnels.values { tunnel.close() }
         tunnels.removeAll()
     }
 
     func route(_ url: URL) throws -> TailcatLocalRoute {
-        guard let profileID = TailcatEndpoint.profileID(for: url),
-              let connection = try drafts[profileID] ?? store.connection(for: profileID) else {
+        guard let profileID = TailcatEndpoint.profileID(for: url) else { throw TailcatError.missingPairing }
+        if let retired = Self.retired, retired.profileID == profileID {
+            return try localRoute(url, through: retired.tunnel)
+        }
+        guard let connection = try drafts[profileID] ?? store.connection(for: profileID) else {
             throw TailcatError.missingPairing
         }
         let tunnel: any TailcatLocalTunnel
@@ -141,6 +166,10 @@ actor TailcatTunnelPool {
             tunnel = try factory.open(connection: connection, privateKey: store.devicePrivateKey())
             tunnels[profileID] = (connection, tunnel)
         }
+        return try localRoute(url, through: tunnel)
+    }
+
+    private func localRoute(_ url: URL, through tunnel: any TailcatLocalTunnel) throws -> TailcatLocalRoute {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw TailcatError.invalidEndpoint }
         components.scheme = tunnel.baseURL.scheme
         components.host = tunnel.baseURL.host

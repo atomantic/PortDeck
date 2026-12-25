@@ -387,14 +387,16 @@ private final class TailcatRemovalFixture {
     let defaults: UserDefaults
     var failSave = false
     var saveCount = 0
-    lazy var state = AppState(api: inMemorySessionClient(pool), fleetSyncStore: cloud, defaults: defaults, tailcat: pool, saveFleetRemoval: { [unowned self] context in
+    var http: any HTTPTransport = TailcatTestHTTPTransport()
+    lazy var state = AppState(api: inMemorySessionClient(pool, direct: http), fleetSyncStore: cloud, defaults: defaults, tailcat: pool, saveFleetRemoval: { [unowned self] context in
         saveCount += 1
         XCTAssertEqual(tunnel.closeCount, 0, "Persistence must precede disconnection")
         if failSave { throw CocoaError(.fileWriteUnknown) }
         try context.save()
     })
 
-    init() throws {
+    init(http: (any HTTPTransport)? = nil) throws {
+        if let http { self.http = http }
         store = KeychainTailcatConnectionStore(keychain: keychain, makeIdentity: { "unit-private-key" })
         pool = TailcatTunnelPool(store: store, factory: TailcatTestFactory(tunnel: tunnel))
         let container = try ModelContainer(for: PortOSInstance.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -418,9 +420,153 @@ private final class TailcatRemovalFixture {
 }
 
 /// Keeps removal tests off the device Keychain while exercising session cleanup.
-private func inMemorySessionClient(_ pool: TailcatTunnelPool) -> PortOSAPIClient {
+private func inMemorySessionClient(
+    _ pool: TailcatTunnelPool, direct: any HTTPTransport = TailcatTestHTTPTransport()
+) -> PortOSAPIClient {
     PortOSAPIClient(
-        transport: TailcatRoutingTransport(pool: pool, direct: TailcatTestHTTPTransport()),
+        transport: TailcatRoutingTransport(pool: pool, direct: direct),
         sessions: OperatorSessionFixture.store(InMemoryKeychainItemClient())
     )
+}
+
+// MARK: - Session revocation during removal
+
+extension TailcatTransportTests {
+    @MainActor
+    func testRemovalLogsOutThroughTheOpenTunnelBeforeClosingIt() async throws {
+        let (fixture, http) = try await revocationFixture()
+        _ = try await fixture.pool.route(XCTUnwrap(fixture.instance.baseURL))
+        let writes = fixture.pairingWrites
+
+        try await fixture.remove()
+        await fulfillment(of: [fixture.disconnected], timeout: 2)
+
+        XCTAssertEqual(http.events.values, ["logout Bearer operator-session", "close"])
+        let request = try XCTUnwrap(http.lastRequest)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.port, 19443)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-PortDeck-Tunnel"), fixture.tunnel.token)
+        XCTAssertNil(try fixture.store.connection(for: fixture.instance.localID))
+        XCTAssertEqual(fixture.pairingWrites, writes)
+    }
+
+    @MainActor
+    func testRemovalOpensTunnelFromCapturedPairingAndClosesItWhenLogoutFails() async throws {
+        let (fixture, http) = try await revocationFixture()
+        http.fails = true
+        // The device identity is created here, so later writes would be the pairing's.
+        _ = try fixture.store.devicePrivateKey()
+        let writes = fixture.pairingWrites
+
+        try await fixture.remove()
+        await fulfillment(of: [fixture.disconnected], timeout: 2)
+
+        XCTAssertEqual(http.events.values, ["logout Bearer operator-session", "close"])
+        XCTAssertNil(try fixture.store.connection(for: fixture.instance.localID))
+        XCTAssertEqual(fixture.pairingWrites, writes)
+    }
+
+    @MainActor
+    func testFailedSaveNeitherLogsOutNorClosesTheTunnel() async throws {
+        let (fixture, http) = try await revocationFixture()
+        _ = try await fixture.pool.route(XCTUnwrap(fixture.instance.baseURL))
+        fixture.failSave = true
+
+        await assertAsyncThrows(try await fixture.remove())
+
+        XCTAssertEqual(http.events.values, [])
+        XCTAssertEqual(fixture.tunnel.closeCount, 0)
+        XCTAssertEqual(try fixture.store.connection(for: fixture.instance.localID), fixture.connection)
+        await fixture.pool.disconnectAll()
+    }
+
+    func testRetiringAProfileNeverClosesTheTunnelOfItsNewPairing() async throws {
+        let factory = SequencedTailcatFactory()
+        let store = KeychainTailcatConnectionStore(keychain: InMemoryKeychainItemClient(), makeIdentity: { "unit-private-key" })
+        let pool = TailcatTunnelPool(store: store, factory: factory)
+        let id = UUID()
+        let url = TailcatEndpoint.make(profileID: id)
+        let pairing = TailcatConnection(address: "tcUNIT-placeholder", origin: "http://127.0.0.1:5565")
+        try store.setConnection(pairing, for: id)
+        _ = try await pool.route(url)
+        try pool.removeSavedConnection(for: id)
+        let (started, didStart) = AsyncStream.makeStream(of: Void.self)
+        let (released, release) = AsyncStream.makeStream(of: Void.self)
+
+        let retiring = Task {
+            await pool.retire(id, previous: pairing) {
+                didStart.finish()
+                for await _ in released {}
+            }
+        }
+        for await _ in started {}
+        // Other callers cannot use the removed pairing while its logout is in flight.
+        await assertAsyncThrows(try await pool.route(url))
+        try store.setConnection(pairing, for: id)
+        _ = try await pool.route(url)
+        release.finish()
+        await retiring.value
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0])
+
+        // A revocation that starts only after re-pairing gets its own tunnel too.
+        await pool.retire(id, previous: pairing) {}
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 0, 1])
+        await pool.disconnectAll()
+        XCTAssertEqual(factory.tunnels.map(\.closeCount), [1, 1, 1])
+    }
+
+    /// A removable Tailcat profile with a session, recording logout and tunnel close.
+    @MainActor
+    private func revocationFixture() async throws -> (TailcatRemovalFixture, TailcatLogoutTransport) {
+        let http = TailcatLogoutTransport()
+        let fixture = try TailcatRemovalFixture(http: http)
+        let events = http.events
+        let disconnected = fixture.disconnected
+        fixture.tunnel.onClose = {
+            events.append("close")
+            disconnected.fulfill()
+        }
+        await fixture.state.api.sessions.seed("operator-session", for: try XCTUnwrap(fixture.instance.baseURL).absoluteString)
+        return (fixture, http)
+    }
+}
+
+private extension TailcatRemovalFixture {
+    var pairingWrites: Int { keychain.calls.filter { $0.operation == .update || $0.operation == .add }.count }
+}
+
+private final class TailcatEventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+    var values: [String] { lock.withLock { recorded } }
+    func append(_ event: String) { lock.withLock { recorded.append(event) } }
+}
+
+private final class TailcatLogoutTransport: HTTPTransport, @unchecked Sendable {
+    let events = TailcatEventLog()
+    var fails = false
+    private let lock = NSLock()
+    private var request: URLRequest?
+    var lastRequest: URLRequest? { lock.withLock { request } }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        lock.withLock { self.request = request }
+        let path = request.url?.path == "/api/auth/logout" ? "logout" : "unexpected"
+        events.append("\(path) \(request.value(forHTTPHeaderField: "Authorization") ?? "")")
+        if fails { throw URLError(.timedOut) }
+        return (Data(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+private final class SequencedTailcatFactory: TailcatTunnelCreating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened: [TailcatTestTunnel] = []
+    var tunnels: [TailcatTestTunnel] { lock.withLock { opened } }
+    func inspect(address: String) throws -> TailcatAddressSummary { TailcatAddressSummary(publicKey: "unit-public-key", relays: []) }
+    func publicKey(privateKey: String) throws -> String { "unit-public-key" }
+    func open(connection: TailcatConnection, privateKey: String) throws -> any TailcatLocalTunnel {
+        let tunnel = TailcatTestTunnel()
+        lock.withLock { opened.append(tunnel) }
+        return tunnel
+    }
 }
