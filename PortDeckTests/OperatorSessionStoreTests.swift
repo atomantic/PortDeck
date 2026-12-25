@@ -130,6 +130,153 @@ final class OperatorSessionStoreTests: XCTestCase {
         XCTAssertNil(stored, "A login superseded by removal must not be persisted")
     }
 
+    /// Login replies with a session cookie; the rename endpoint replies with `renameStatus`.
+    /// The logout runs in its own task, so failure tests wait on `loggedOut` instead of sleeping.
+    private func loginTransport(
+        renameStatus: Int = 200,
+        loggedOut: XCTestExpectation? = nil
+    ) -> ScriptedTransport {
+        ScriptedTransport { request in
+            switch request.url?.path {
+            case "/api/auth/logout":
+                loggedOut?.fulfill()
+                return .init()
+            case "/api/auth/login":
+                return .init(
+                    headers: ["Set-Cookie": "portos_auth_5555=new-session; HttpOnly; SameSite=Strict; Path=/"],
+                    body: #"{"authenticated":true}"#
+                )
+            case "/api/instances/self":
+                return .init(status: renameStatus, body: #"{"name":"studio"}"#)
+            default:
+                return .init()
+            }
+        }
+    }
+
+    func testRenameFailureEndsSessionOpenedByEditLogin() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let logout = expectation(description: "logout sent")
+        let transport = loginTransport(renameStatus: 500, loggedOut: logout)
+        let api = PortOSAPIClient(transport: transport, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+
+        do {
+            try await api.withOpenedSession(baseURL: url, password: "secret") {
+                _ = try await api.renameSelf(name: "studio", baseURL: url, password: "secret")
+            }
+            XCTFail("A failed rename must throw")
+        } catch PortOSAPIError.server(let status, _) {
+            XCTAssertEqual(status, 500, "The scripted rename failure must be the error that propagates")
+        }
+        let renames = await transport.paths.filter { $0 == "/api/instances/self" }
+        XCTAssertEqual(renames.count, 1, "The rename must have been attempted before cleanup")
+
+        await fulfillment(of: [logout], timeout: 5)
+        let paths = await transport.paths
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/login" }.count, 1)
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/logout" }.count, 1, "The opened session must be revoked on the server")
+        let token = await store.token(for: key)
+        XCTAssertNil(token)
+        XCTAssertNil(keychain.data(account: key))
+    }
+
+    func testPersistenceFailureEndsSessionOpenedByEditLogin() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let logout = expectation(description: "logout sent")
+        let transport = loginTransport(loggedOut: logout)
+        let api = PortOSAPIClient(transport: transport, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+
+        do {
+            try await api.withOpenedSession(baseURL: url, password: "secret") {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            XCTFail("A failed profile save must throw")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown, "The injected save error must propagate unchanged")
+        }
+
+        await fulfillment(of: [logout], timeout: 5)
+        let paths = await transport.paths
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/logout" }.count, 1)
+        let token = await store.token(for: key)
+        XCTAssertNil(token)
+        XCTAssertNil(keychain.data(account: key))
+    }
+
+    func testCancelledEditEndsSessionOpenedByEditLogin() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let logout = expectation(description: "logout sent")
+        let transport = loginTransport(loggedOut: logout)
+        let api = PortOSAPIClient(transport: transport, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+
+        let edit = Task {
+            try await api.withOpenedSession(baseURL: url, password: "secret") {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try Task.checkCancellation()
+            }
+        }
+        do {
+            try await edit.value
+            XCTFail("A cancelled edit must throw")
+        } catch is CancellationError {}
+
+        await fulfillment(of: [logout], timeout: 5)
+        let paths = await transport.paths
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/logout" }.count, 1, "Logout must still be sent in a cancelled task")
+        let token = await store.token(for: key)
+        XCTAssertNil(token)
+        XCTAssertNil(keychain.data(account: key))
+    }
+
+    func testFailedEditKeepsSessionThatReplacedItDuringTheEdit() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let logout = expectation(description: "logout sent")
+        let transport = loginTransport(loggedOut: logout)
+        let api = PortOSAPIClient(transport: transport, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+
+        do {
+            try await api.withOpenedSession(baseURL: url, password: "secret") {
+                await store.seed("replacement", for: key)
+                throw CocoaError(.fileWriteUnknown)
+            }
+            XCTFail("A failed profile save must throw")
+        } catch {}
+
+        await fulfillment(of: [logout], timeout: 5)
+        let revoked = await transport.requests.filter { $0.url?.path == "/api/auth/logout" }
+        XCTAssertEqual(revoked.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer new-session"],
+                       "Only this edit's own token may be revoked")
+        let token = await store.token(for: key)
+        XCTAssertEqual(token, "replacement", "Cleanup must not remove a session that replaced this edit's login")
+        XCTAssertEqual(keychain.data(account: key).flatMap { String(data: $0, encoding: .utf8) }, "replacement")
+    }
+
+    func testSuccessfulEditKeepsSessionOpenedByLogin() async throws {
+        let keychain = InMemoryKeychainItemClient()
+        let store = OperatorSessionFixture.store(keychain)
+        let transport = loginTransport()
+        let api = PortOSAPIClient(transport: transport, sessions: store)
+        let url = try XCTUnwrap(URL(string: key))
+
+        try await api.withOpenedSession(baseURL: url, password: "secret") {
+            _ = try await api.renameSelf(name: "studio", baseURL: url, password: "secret")
+        }
+
+        let paths = await transport.paths
+        XCTAssertEqual(paths.filter { $0 == "/api/auth/logout" }.count, 0)
+        let token = await store.token(for: key)
+        XCTAssertEqual(token, "new-session")
+        XCTAssertEqual(keychain.data(account: key).flatMap { String(data: $0, encoding: .utf8) }, "new-session")
+    }
+
     func testAccessGroupIsolatesCollidingSharedDraftsItemsAndFailsClosedWhenMissing() throws {
         let client = InMemoryKeychainItemClient()
         let privateGroup = "TEAM.net.shadowpuppet.PortDeck"

@@ -42,4 +42,17 @@ final class RemoteDesktopTests: XCTestCase {
 
         XCTAssertThrowsError(try session.viewerURL(relativeTo: URL(string: "https://host-xxxx.example:5555")!))
     }
+
+    func testFrameIsCoveredOutsideActiveForeground() {
+        XCTAssertFalse(RemoteDesktopForegroundPolicy.coversFrame(in: .active))
+        XCTAssertTrue(RemoteDesktopForegroundPolicy.coversFrame(in: .inactive))
+        XCTAssertTrue(RemoteDesktopForegroundPolicy.coversFrame(in: .background))
+    }
+
+    func testOnlyTailcatSessionsDismissOnBackground() {
+        XCTAssertTrue(RemoteDesktopForegroundPolicy.dismissesSession(in: .background, tunnelToken: "token"))
+        XCTAssertFalse(RemoteDesktopForegroundPolicy.dismissesSession(in: .background, tunnelToken: nil))
+        XCTAssertFalse(RemoteDesktopForegroundPolicy.dismissesSession(in: .inactive, tunnelToken: "token"))
+        XCTAssertFalse(RemoteDesktopForegroundPolicy.dismissesSession(in: .active, tunnelToken: "token"))
+    }
 }

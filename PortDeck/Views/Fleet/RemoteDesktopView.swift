@@ -8,16 +8,42 @@ struct RemoteDesktopDestination: Identifiable {
     var tunnelToken: String? = nil
 }
 
+/// Decides how the viewer reacts to scene phase changes. Kept free of SwiftUI
+/// state so the rules can be unit tested.
+enum RemoteDesktopForegroundPolicy {
+    /// The live frame must be hidden whenever the app is not in the active
+    /// foreground, including `.inactive` (App Switcher, Control Center).
+    static func coversFrame(in phase: ScenePhase) -> Bool {
+        phase != .active
+    }
+
+    /// Tailcat sessions close when the app moves to the background.
+    static func dismissesSession(in phase: ScenePhase, tunnelToken: String?) -> Bool {
+        phase == .background && tunnelToken != nil
+    }
+}
+
 struct RemoteDesktopView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let destination: RemoteDesktopDestination
 
     var body: some View {
+        let covered = RemoteDesktopForegroundPolicy.coversFrame(in: scenePhase)
         ZStack(alignment: .topTrailing) {
+            // The web view stays in the hierarchy while covered so the direct
+            // session's WKWebView state survives a round trip to the background.
             RemoteDesktopWebView(url: destination.url, tunnelToken: destination.tunnelToken)
                 .ignoresSafeArea()
                 .accessibilityLabel("Remote desktop for \(destination.instanceName)")
+                .accessibilityHidden(covered)
+
+            if covered {
+                Color.black
+                    .ignoresSafeArea()
+                    .transition(.identity)
+                    .accessibilityHidden(true)
+            }
 
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
@@ -30,10 +56,14 @@ struct RemoteDesktopView: View {
             .padding(.trailing, 10)
             .accessibilityLabel("Close remote desktop")
         }
+        .animation(nil, value: covered)
+        .privacySensitive()
         .background(Color.black)
         .statusBarHidden()
         .onChange(of: scenePhase) {
-            if scenePhase == .background && destination.tunnelToken != nil { dismiss() }
+            if RemoteDesktopForegroundPolicy.dismissesSession(in: scenePhase, tunnelToken: destination.tunnelToken) {
+                dismiss()
+            }
         }
     }
 }
