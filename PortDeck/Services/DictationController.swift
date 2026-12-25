@@ -218,6 +218,7 @@ final class DictationController {
             }
             guard sessionID == id, !Task.isCancelled else {
                 capture.stop()
+                stopIfCurrentSession(id)
                 return
             }
             activeCapture = capture
@@ -229,7 +230,10 @@ final class DictationController {
                 handleRecognitionEvent(event, sessionID: id)
             }
         } catch {
-            errorMessage = error.localizedDescription
+            guard sessionID == id else { return }
+            if !Task.isCancelled {
+                errorMessage = error.localizedDescription
+            }
             stop()
         }
     }

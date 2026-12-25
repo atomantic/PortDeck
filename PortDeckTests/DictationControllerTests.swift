@@ -212,13 +212,33 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
+
+    func testInterruptionFollowedByStartErrorDoesNotPublishErrorMessage() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        harness.onStart = { _ in
+            center.post(
+                name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(),
+                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+            )
+            throw NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "start failed"])
+        }
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
 }
 
 @MainActor
 private final class CaptureHarness {
     private(set) var startCount = 0
     private(set) var stopCount = 0
-    var onStart: (@MainActor (@escaping @Sendable (DictationController.RecognitionEvent) -> Void) -> Void)?
+    var onStart: (@MainActor (@escaping @Sendable (DictationController.RecognitionEvent) -> Void) throws -> Void)?
     private var lastOnEvent: (@Sendable (DictationController.RecognitionEvent) -> Void)?
 
     var backend: DictationController.Backend {
@@ -233,7 +253,7 @@ private final class CaptureHarness {
                 }
                 self.startCount += 1
                 self.lastOnEvent = onEvent
-                self.onStart?(onEvent)
+                try self.onStart?(onEvent)
                 return DictationController.ActiveCapture { [weak self] in
                     self?.stopCount += 1
                 }
