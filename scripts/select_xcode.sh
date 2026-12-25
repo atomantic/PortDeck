@@ -34,7 +34,7 @@ sort_key() {
 
 is_prerelease_name() {
   case "$(basename "$1" | tr '[:upper:]' '[:lower:]')" in
-    *beta*|*_rc*|*-rc*|*.rc*|*" rc"*|*rc[0-9]*|*rc.app) return 0 ;;
+    *beta*|*candidate*|*_rc*|*-rc*|*.rc*|*" rc"*|*rc[0-9]*|*rc.app) return 0 ;;
   esac
   return 1
 }
@@ -44,7 +44,7 @@ for app in "$applications_dir"/Xcode*.app; do
   [ -d "$app" ] || continue     # an unmatched glob stays literal and lands here
   real="$app"
   # Hosted runners alias one copy as Xcode.app; judge and select the bundle itself.
-  if [ -L "$app" ]; then real=$(cd -P "$app" && pwd -P); fi
+  if [ -L "$app" ]; then real=$(CDPATH='' cd -P -- "$app" && pwd -P); fi
   if is_prerelease_name "$app" || is_prerelease_name "$real"; then
     echo "Skipping pre-release copy: $app" >&2
     continue

@@ -18,7 +18,9 @@ This is app-scoped connectivity. It does not install an iOS VPN profile, change
 system routes, provide an exit node, or connect unrelated applications. The Go
 runtime follows the app's lifecycle; tunnels close in the background and reopen
 lazily when a foreground request needs them. A Tailcat remote-desktop viewer closes
-on backgrounding and can be opened again for a new session.
+on backgrounding and can be opened again for a new session. A tunnel ending a
+removed profile's operator session is the exception: it stays open for that one
+bounded logout request and then closes.
 
 ## Pair an instance
 

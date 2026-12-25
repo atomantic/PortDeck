@@ -162,6 +162,8 @@ actor TailcatTunnelPool {
         }
     }
 
+    /// Closes every pooled tunnel. One that `retire` holds is left to finish: closing it
+    /// would drop the logout, and it closes itself once that single request ends.
     func disconnectAll() {
         for entry in tunnels.values { entry.1.close() }
         tunnels.removeAll()

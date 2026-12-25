@@ -41,11 +41,10 @@ class SelectXcodeTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_select(self):
-        env = dict(os.environ,
-                   XCODE_APPLICATIONS_DIR=str(self.apps),
-                   XCODE_SELECT_COMMAND=str(self.fake_select))
-        return subprocess.run(["/bin/bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+    def run_select(self, cwd=None, **overrides):
+        env = {**os.environ, "XCODE_APPLICATIONS_DIR": str(self.apps),
+               "XCODE_SELECT_COMMAND": str(self.fake_select), **overrides}
+        return subprocess.run(["/bin/bash", str(SCRIPT)], cwd=cwd, env=env, capture_output=True, text=True)
 
     def selected_path(self):
         self.assertEqual(self.run_select().returncode, 0)
@@ -106,6 +105,18 @@ class SelectXcodeTests(unittest.TestCase):
         beta = make_xcode(self.apps, "Xcode_27.0_beta.app", "27.0")
         (self.apps / "Xcode.app").symlink_to(beta)
         self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
+
+    def test_spelled_out_release_candidate_name_is_skipped(self):
+        make_xcode(self.apps, "Xcode_26.6.app", "26.6")
+        make_xcode(self.apps, "Xcode 27.0 Release Candidate.app", "27.0")
+        self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
+
+    def test_symlink_resolves_with_a_relative_directory_and_cdpath(self):
+        real = make_xcode(self.apps.parent / "elsewhere", "Developer Tools.app", "26.6")
+        (self.apps / "Xcode.app").symlink_to(real)
+        result = self.run_select(cwd=self.apps.parent, XCODE_APPLICATIONS_DIR=self.apps.name, CDPATH=str(self.apps.parent))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(), ["-s", str(real)])
 
     def test_path_with_a_tab_is_passed_intact(self):
         real = make_xcode(self.apps, "Xcode\t26.6.app", "26.6")
