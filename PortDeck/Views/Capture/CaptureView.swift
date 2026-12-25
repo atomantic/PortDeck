@@ -8,6 +8,7 @@ struct CaptureView: View {
     }
 
     @Environment(AppState.self) private var appState
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \PortOSInstance.addedAt) private var instances: [PortOSInstance]
 
     @State private var composer = CaptureComposerModel()
@@ -53,6 +54,9 @@ struct CaptureView: View {
             }
             .onChange(of: captureSelection, initial: true) { _, selection in
                 composer.selection = selection
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { dictation.stop() }
             }
             .onDisappear { dictation.stop() }
             .task {

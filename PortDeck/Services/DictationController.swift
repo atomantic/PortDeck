@@ -6,6 +6,8 @@ import Speech
 @MainActor
 @Observable
 final class DictationController {
+    @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
     private let audioEngine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: .current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -20,19 +22,24 @@ final class DictationController {
     var isRecording = false
     var errorMessage: String?
 
+    init(notificationCenter: NotificationCenter = .default) {
+        self.notificationCenter = notificationCenter
+    }
+
+    deinit {
+        for observer in audioObservers {
+            notificationCenter.removeObserver(observer)
+        }
+    }
+
     func toggle(initialText: String) async {
         if isRecording { stop() }
         else { await start(initialText: initialText) }
     }
 
     func start(initialText: String) async {
-        stop()
-        let id = UUID()
-        sessionID = id
+        let id = resetForNewSession(initialText: initialText)
         defer { if sessionID == id && !isRecording { sessionID = nil } }
-        errorMessage = nil
-        transcript = nil
-        self.initialText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let speechAllowed = await requestSpeechAuthorization()
         guard sessionID == id, !Task.isCancelled else { return }
@@ -60,6 +67,7 @@ final class DictationController {
             try session.setCategory(.record, mode: .measurement)
             try session.setActive(true)
             audioSessionActive = true
+            installAudioObservers()
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -82,17 +90,16 @@ final class DictationController {
             isRecording = true
 
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let spoken = result?.bestTranscription.formattedString
+                let isFinal = result?.isFinal ?? false
+                let errorDescription = error?.localizedDescription
                 Task { @MainActor in
-                    guard let self, self.sessionID == id else { return }
-                    if let result {
-                        let spoken = result.bestTranscription.formattedString
-                        self.transcript = self.initialText.isEmpty ? spoken : "\(self.initialText) \(spoken)"
-                        if result.isFinal { self.stop() }
-                    }
-                    if let error, self.isRecording {
-                        self.errorMessage = error.localizedDescription
-                        self.stop()
-                    }
+                    self?.handleRecognitionUpdate(
+                        sessionID: id,
+                        spoken: spoken,
+                        isFinal: isFinal,
+                        errorDescription: errorDescription
+                    )
                 }
             }
         } catch {
@@ -104,6 +111,7 @@ final class DictationController {
     func stop() {
         // Invalidate both suspended permission prompts and late recognition callbacks.
         sessionID = nil
+        removeAudioObservers()
         if audioEngine.isRunning { audioEngine.stop() }
         if hasInputTap {
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -117,6 +125,74 @@ final class DictationController {
         if audioSessionActive {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             audioSessionActive = false
+        }
+    }
+
+    @discardableResult
+    func activateRecordingSession(initialText: String = "") -> UUID {
+        let id = resetForNewSession(initialText: initialText)
+        installAudioObservers()
+        isRecording = true
+        return id
+    }
+
+    func handleRecognitionUpdate(sessionID id: UUID, spoken: String?, isFinal: Bool, errorDescription: String?) {
+        guard sessionID == id else { return }
+        if let spoken {
+            transcript = initialText.isEmpty ? spoken : "\(initialText) \(spoken)"
+            if isFinal { stop() }
+        }
+        if let errorDescription, isRecording {
+            errorMessage = errorDescription
+            stop()
+        }
+    }
+
+    private func resetForNewSession(initialText: String) -> UUID {
+        stop()
+        let id = UUID()
+        sessionID = id
+        errorMessage = nil
+        transcript = nil
+        self.initialText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id
+    }
+
+    private func installAudioObservers() {
+        removeAudioObservers()
+        let interruptionObserver = notificationCenter.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let rawValue = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue,
+                  AVAudioSession.InterruptionType(rawValue: rawValue) == .began else {
+                return
+            }
+            Self.runOnMainActor { self?.stop() }
+        }
+        let resetObserver = notificationCenter.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            Self.runOnMainActor { self?.stop() }
+        }
+        audioObservers = [interruptionObserver, resetObserver]
+    }
+
+    private func removeAudioObservers() {
+        for observer in audioObservers {
+            notificationCenter.removeObserver(observer)
+        }
+        audioObservers.removeAll()
+    }
+
+    private nonisolated static func runOnMainActor(_ action: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(action)
+        } else {
+            Task { @MainActor in action() }
         }
     }
 
