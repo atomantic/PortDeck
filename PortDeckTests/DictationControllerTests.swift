@@ -95,6 +95,7 @@ final class DictationControllerTests: XCTestCase {
         }
 
         XCTAssertNil(weakController)
+        XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
 
         center.post(
@@ -136,10 +137,12 @@ final class DictationControllerTests: XCTestCase {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
         let controller = DictationController(notificationCenter: center, backend: harness.backend)
+        let waitingForScene = expectation(description: "Startup waits for scene to become active")
+        controller.onWaitingForSceneActive = { waitingForScene.fulfill() }
         controller.setSceneActive(false)
 
         let startTask = Task { await controller.start(initialText: "") }
-        await Task.yield()
+        await fulfillment(of: [waitingForScene], timeout: 2.0)
 
         XCTAssertTrue(controller.isStarting)
         XCTAssertFalse(controller.isRecording)
@@ -156,12 +159,66 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
+
+    func testSynchronousFinalRecognitionEventDuringStartStopsCaptureAndReleasesAudio() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        harness.onStart = { onEvent in
+            onEvent(DictationController.RecognitionEvent(spoken: "done", isFinal: true, errorDescription: nil))
+        }
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "Prefix")
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.isStarting)
+        XCTAssertEqual(controller.transcript, "Prefix done")
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
+
+    func testSynchronousErrorEventDuringStartSetsErrorAndReleasesAudio() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        harness.onStart = { onEvent in
+            onEvent(DictationController.RecognitionEvent(spoken: nil, isFinal: false, errorDescription: "boom"))
+        }
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(controller.errorMessage, "boom")
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
+
+    func testSynchronousInterruptionDuringStartStopsReturnedCaptureImmediately() async {
+        let center = TrackingNotificationCenter()
+        let harness = CaptureHarness()
+        harness.onStart = { _ in
+            center.post(
+                name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(),
+                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+            )
+        }
+        let controller = DictationController(notificationCenter: center, backend: harness.backend)
+
+        await controller.start(initialText: "")
+
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.isStarting)
+        XCTAssertEqual(harness.stopCount, 1)
+        XCTAssertEqual(center.activeObserverCount, 0)
+    }
 }
 
 @MainActor
 private final class CaptureHarness {
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    var onStart: (@MainActor (@escaping @Sendable (DictationController.RecognitionEvent) -> Void) -> Void)?
     private var lastOnEvent: (@Sendable (DictationController.RecognitionEvent) -> Void)?
 
     var backend: DictationController.Backend {
@@ -176,6 +233,7 @@ private final class CaptureHarness {
                 }
                 self.startCount += 1
                 self.lastOnEvent = onEvent
+                self.onStart?(onEvent)
                 return DictationController.ActiveCapture { [weak self] in
                     self?.stopCount += 1
                 }

@@ -12,8 +12,42 @@ final class DictationController {
         let errorDescription: String?
     }
 
-    struct ActiveCapture {
-        let stop: @MainActor () -> Void
+    struct ActiveCapture: Sendable {
+        let stop: @MainActor @Sendable () -> Void
+    }
+
+    @MainActor
+    private final class LiveCapture {
+        var audioSessionActive = false
+        var engine: AVAudioEngine?
+        var hasInputTap = false
+        var request: SFSpeechAudioBufferRecognitionRequest?
+        var task: SFSpeechRecognitionTask?
+
+        func stop() {
+            if let activeEngine = engine {
+                if activeEngine.isRunning { activeEngine.stop() }
+                if hasInputTap {
+                    activeEngine.inputNode.removeTap(onBus: 0)
+                    hasInputTap = false
+                }
+                engine = nil
+            }
+            request?.endAudio()
+            task?.cancel()
+            request = nil
+            task = nil
+            if audioSessionActive {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                audioSessionActive = false
+            }
+        }
+    }
+
+    @MainActor
+    private final class StartupEventBuffer {
+        var isReady = false
+        var events: [RecognitionEvent] = []
     }
 
     struct Backend {
@@ -52,43 +86,20 @@ final class DictationController {
                         )
                     }
                     let session = AVAudioSession.sharedInstance()
-                    var audioSessionActive = false
-                    var engine: AVAudioEngine?
-                    var hasInputTap = false
-                    var request: SFSpeechAudioBufferRecognitionRequest?
-                    var task: SFSpeechRecognitionTask?
-
-                    let teardown: @MainActor () -> Void = {
-                        if let activeEngine = engine {
-                            if activeEngine.isRunning { activeEngine.stop() }
-                            if hasInputTap {
-                                activeEngine.inputNode.removeTap(onBus: 0)
-                                hasInputTap = false
-                            }
-                            engine = nil
-                        }
-                        request?.endAudio()
-                        task?.cancel()
-                        request = nil
-                        task = nil
-                        if audioSessionActive {
-                            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-                            audioSessionActive = false
-                        }
-                    }
+                    let capture = LiveCapture()
 
                     do {
                         try session.setCategory(.record, mode: .measurement)
                         try session.setActive(true)
-                        audioSessionActive = true
+                        capture.audioSessionActive = true
 
                         let recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
                         recognitionRequest.shouldReportPartialResults = true
                         recognitionRequest.requiresOnDeviceRecognition = true
-                        request = recognitionRequest
+                        capture.request = recognitionRequest
 
                         let audioEngine = AVAudioEngine()
-                        engine = audioEngine
+                        capture.engine = audioEngine
                         let input = audioEngine.inputNode
                         let format = input.outputFormat(forBus: 0)
                         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -101,11 +112,11 @@ final class DictationController {
                         input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak recognitionRequest] buffer, _ in
                             recognitionRequest?.append(buffer)
                         }
-                        hasInputTap = true
+                        capture.hasInputTap = true
                         audioEngine.prepare()
                         try audioEngine.start()
 
-                        task = recognizer.recognitionTask(with: recognitionRequest) { result, error in
+                        capture.task = recognizer.recognitionTask(with: recognitionRequest) { result, error in
                             onEvent(RecognitionEvent(
                                 spoken: result?.bestTranscription.formattedString,
                                 isFinal: result?.isFinal ?? false,
@@ -113,9 +124,9 @@ final class DictationController {
                             ))
                         }
 
-                        return ActiveCapture(stop: teardown)
+                        return ActiveCapture(stop: { capture.stop() })
                     } catch {
-                        teardown()
+                        capture.stop()
                         throw error
                     }
                 }
@@ -128,6 +139,7 @@ final class DictationController {
     @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var sceneActiveContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var activeCapture: ActiveCapture?
+    @ObservationIgnored var onWaitingForSceneActive: (@MainActor () -> Void)?
     private var initialText = ""
     private var sessionID: UUID?
     @ObservationIgnored private var isSceneActive = true
@@ -145,6 +157,11 @@ final class DictationController {
     deinit {
         for observer in audioObservers {
             notificationCenter.removeObserver(observer)
+        }
+        if let capture = activeCapture {
+            Self.runOnMainActor {
+                capture.stop()
+            }
         }
     }
 
@@ -187,13 +204,30 @@ final class DictationController {
         guard isSceneActive, sessionID == id, !Task.isCancelled else { return }
 
         installAudioObservers(for: id)
+        let startupBuffer = StartupEventBuffer()
         do {
-            activeCapture = try backend.startCapture { [weak self] event in
+            let capture = try backend.startCapture { [weak self] event in
                 Self.runOnMainActor {
-                    self?.handleRecognitionEvent(event, sessionID: id)
+                    guard let self else { return }
+                    if startupBuffer.isReady {
+                        self.handleRecognitionEvent(event, sessionID: id)
+                    } else {
+                        startupBuffer.events.append(event)
+                    }
                 }
             }
+            guard sessionID == id, !Task.isCancelled else {
+                capture.stop()
+                return
+            }
+            activeCapture = capture
             isRecording = true
+            startupBuffer.isReady = true
+            let buffered = startupBuffer.events
+            startupBuffer.events.removeAll()
+            for event in buffered {
+                handleRecognitionEvent(event, sessionID: id)
+            }
         } catch {
             errorMessage = error.localizedDescription
             stop()
@@ -243,6 +277,7 @@ final class DictationController {
                         continuation.resume()
                     } else {
                         sceneActiveContinuations[id] = continuation
+                        onWaitingForSceneActive?()
                     }
                 }
             } onCancel: {
