@@ -632,7 +632,9 @@ final class OriginBoundTransportTests: XCTestCase {
         }
         defer { source.stop() }
 
-        let token = try await PortOSAPIClient(transport: OriginBoundTransport()).login(baseURL: source.baseURL, password: "secret")
+        let sessions = OperatorSessionFixture.store(InMemoryKeychainItemClient())
+        let api = PortOSAPIClient(transport: OriginBoundTransport(), sessions: sessions)
+        let token = try await api.login(baseURL: source.baseURL, password: "secret")
 
         XCTAssertEqual(token, "fixture-session")
         XCTAssertNil(source.requests.first?.headers["cookie"])

@@ -26,7 +26,7 @@ def make_xcode(apps, folder, version, build="17A100", license_type="GM", develop
 class SelectXcodeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
+        root = Path(self.tmp.name).resolve()
         # The applications directory has a space in it, like paths on some machines.
         self.apps = root / "Apps folder"
         self.apps.mkdir()
@@ -89,7 +89,29 @@ class SelectXcodeTests(unittest.TestCase):
         make_xcode(self.apps, "Xcode 27.0 RC 2.app", "27.0", license_type="GM")
         self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
 
-    def test_symlinked_duplicate_is_ignored(self):
+    def test_same_version_picks_the_numerically_newest_build(self):
+        make_xcode(self.apps, "Xcode_a.app", "26.6", build="17A100")
+        make_xcode(self.apps, "Xcode_b.app", "26.6", build="17A99")
+        make_xcode(self.apps, "Xcode_c.app", "26.6", build="9Z999")
+        self.assertEqual(self.selected_path(), str(self.apps / "Xcode_a.app"))
+
+    def test_symlink_to_the_only_installation_selects_its_target(self):
+        elsewhere = self.apps.parent / "elsewhere"
+        real = make_xcode(elsewhere, "Developer Tools.app", "26.6")
+        (self.apps / "Xcode.app").symlink_to(real)
+        self.assertEqual(self.selected_path(), str(real))
+
+    def test_symlink_to_a_beta_copy_is_skipped(self):
+        make_xcode(self.apps, "Xcode_26.6.app", "26.6")
+        beta = make_xcode(self.apps, "Xcode_27.0_beta.app", "27.0")
+        (self.apps / "Xcode.app").symlink_to(beta)
+        self.assertEqual(self.selected_path(), str(self.apps / "Xcode_26.6.app"))
+
+    def test_path_with_a_tab_is_passed_intact(self):
+        real = make_xcode(self.apps, "Xcode\t26.6.app", "26.6")
+        self.assertEqual(self.selected_path(), str(real))
+
+    def test_symlinked_duplicate_selects_the_real_bundle(self):
         real = make_xcode(self.apps, "Xcode_26.6.app", "26.6")
         (self.apps / "Xcode.app").symlink_to(real)
         self.assertEqual(self.selected_path(), str(real))
