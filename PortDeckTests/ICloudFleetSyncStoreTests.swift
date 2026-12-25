@@ -341,14 +341,16 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         draftIndexInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         XCTAssertEqual(client.add(draftIndexInsert), errSecSuccess)
 
-        XCTAssertEqual(client.add([
+        let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: uniqueService,
             kSecAttrAccount as String: legacyProfile.localID.uuidString,
-            kSecAttrSynchronizable as String: true,
-            kSecValueData as String: try encoder.encode(legacyProfile),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
-        ]), errSecSuccess)
+            kSecAttrSynchronizable as String: true
+        ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = try encoder.encode(legacyProfile)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
 
         let privateScope: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -359,6 +361,7 @@ final class ICloudFleetSyncStoreTests: XCTestCase {
         defer {
             _ = client.delete(draftProfileQuery)
             _ = client.delete(draftIndexQuery)
+            _ = client.delete(legacyQuery)
             _ = client.delete(privateScope)
         }
 

@@ -183,18 +183,21 @@ final class OperatorSessionStoreTests: XCTestCase {
         XCTAssertEqual(client.add(draftInsert), errSecSuccess)
 
         let legacyKey = "https://legacy.tail123.ts.net:5555"
-        XCTAssertEqual(client.add([
+        let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: uniqueService,
             kSecAttrAccount as String: legacyKey,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: Data("legacy-session".utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ]), errSecSuccess)
+            kSecAttrSynchronizable as String: false
+        ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = Data("legacy-session".utf8)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
 
         let keychain = OperatorSessionKeychain(client: client, service: uniqueService)
         defer {
             _ = client.delete(draftQuery)
+            _ = client.delete(legacyQuery)
             _ = try? keychain.removeToken(for: key)
             _ = try? keychain.removeToken(for: legacyKey)
         }

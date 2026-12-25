@@ -306,19 +306,21 @@ final class KeychainCredentialStoreTests: XCTestCase {
         XCTAssertEqual(client.add(draftInsert), errSecSuccess)
 
         // Simulate a pre-fix item added without kSecAttrAccessGroup (lands in default private group).
-        let legacyInsert: [String: Any] = [
+        let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: legacyID.uuidString,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: Data("legacy-password".utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            kSecAttrSynchronizable as String: false
         ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = Data("legacy-password".utf8)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
 
         let store = KeychainCredentialStore(service: service, iCloudEnabled: { false })
         defer {
             _ = client.delete(draftQuery)
+            _ = client.delete(legacyQuery)
             _ = try? store.discardDeviceFallback(for: collidingID)
             _ = try? store.discardDeviceFallback(for: legacyID)
         }

@@ -170,13 +170,20 @@ func requireNativeKeychainAccessGroups(
         return status
     }
 
+    let hostBundleIsSigned = FileManager.default.fileExists(
+        atPath: Bundle.main.bundleURL.appendingPathComponent("_CodeSignature").path
+    )
+    let isCI = ProcessInfo.processInfo.environment["CI"] != nil
+
     let privateStatus = probe(privateGroup)
-    if privateStatus == errSecMissingEntitlement {
+    let draftStatus = probe(draftGroup)
+    if privateStatus == errSecMissingEntitlement,
+       draftStatus == errSecMissingEntitlement,
+       !hostBundleIsSigned,
+       !isCI {
         throw XCTSkip("Native Keychain access requires simulator ad hoc signing: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-")
     }
     XCTAssertEqual(privateStatus, errSecSuccess, "Signed host must have access to PrivateKeychainAccessGroup", file: file, line: line)
-
-    let draftStatus = probe(draftGroup)
     XCTAssertEqual(draftStatus, errSecSuccess, "Signed host must have access to DraftAccessGroup", file: file, line: line)
     return (privateGroup, draftGroup)
 }

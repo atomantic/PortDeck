@@ -152,14 +152,16 @@ final class TailcatTransportTests: XCTestCase {
         draftIdentityInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         XCTAssertEqual(client.add(draftIdentityInsert), errSecSuccess)
 
-        XCTAssertEqual(client.add([
+        let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: legacyID.uuidString,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: try JSONEncoder().encode(legacyConnection),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]), errSecSuccess)
+            kSecAttrSynchronizable as String: false
+        ]
+        var legacyInsert = legacyQuery
+        legacyInsert[kSecValueData as String] = try JSONEncoder().encode(legacyConnection)
+        legacyInsert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        XCTAssertEqual(client.add(legacyInsert), errSecSuccess)
 
         let privateScope: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -170,6 +172,7 @@ final class TailcatTransportTests: XCTestCase {
         defer {
             _ = client.delete(draftConnectionQuery)
             _ = client.delete(draftIdentityQuery)
+            _ = client.delete(legacyQuery)
             _ = client.delete(privateScope)
         }
 
