@@ -135,20 +135,7 @@ xcodegen generate
 
 if ! $SKIP_TESTS; then
     echo "🧪 Running tests..."
-    DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-preferred = ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15']
-for name in preferred:
-    for runtime, devices in data.get('devices', {}).items():
-        for d in devices:
-            if d['name'] == name and d.get('isAvailable', False):
-                print(d['udid']); sys.exit(0)
-for runtime, devices in data.get('devices', {}).items():
-    for d in devices:
-        if 'iPhone' in d['name'] and d.get('isAvailable', False):
-            print(d['udid']); sys.exit(0)
-" 2>/dev/null)
+    DEVICE_ID=$(python3 scripts/select_ios_simulator.py)
     if [ -z "$DEVICE_ID" ]; then
         echo "❌ No available iPhone simulator found for tests"
         exit 1
