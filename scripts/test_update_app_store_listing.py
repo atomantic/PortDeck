@@ -246,6 +246,15 @@ class MarketingVersionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):
             listing.read_marketing_version()
 
+    def test_quoted_version_key_is_accepted(self) -> None:
+        self.write_project('"MARKETING_VERSION": "1.2.3"')
+        self.assertEqual(listing.read_marketing_version(), "1.2.3")
+
+    def test_multi_line_value_is_rejected(self) -> None:
+        self.write_project("MARKETING_VERSION: 1.2.3\n      draft")
+        with self.assertRaisesRegex(RuntimeError, "single-line value"):
+            listing.read_marketing_version()
+
     def test_target_only_setting_is_not_used(self) -> None:
         self.project.write_text('targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n')
         with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):

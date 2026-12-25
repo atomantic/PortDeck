@@ -25,8 +25,7 @@ DEFAULT_CONTACT_SOURCE_BUNDLE_ID = "net.shadowpuppet.EscapeMint"
 DEFAULT_LOCALE = "en-US"
 PROJECT_FILE = Path(__file__).resolve().parent.parent / "project.yml"
 MARKETING_VERSION_PATTERN = re.compile(
-    r"""^[ \t]*MARKETING_VERSION:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s]*))?[ \t]*(?:#.*)?$""",
-    re.MULTILINE,
+    r"""^[ \t]*["']?MARKETING_VERSION["']?:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#"'][^\s]*))?[ \t]*(?:#.*)?$"""
 )
 VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)*")
 SCREENSHOT_SPECS = {
@@ -74,54 +73,63 @@ def load_env(path: Path) -> dict[str, str]:
     return values
 
 
-def project_base_settings(text: str) -> str:
-    """Return the direct child lines of the root settings.base mapping (no YAML parser)."""
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
 
-    def indent(line: str) -> int:
-        return len(line) - len(line.lstrip(" "))
 
+def project_base_settings(text: str) -> list[str]:
+    """Return the lines under the root settings.base mapping (no YAML parser)."""
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     root = next((i for i, line in enumerate(lines) if re.match(r"""^["']?settings["']?:\s*(#.*)?$""", line)), None)
     if root is None:
-        return ""
+        return []
     settings: list[str] = []
     for line in lines[root + 1 :]:
-        if indent(line) == 0:
+        if indent_of(line) == 0:
             break
         settings.append(line)
     if not settings:
-        return ""
-    child = indent(settings[0])
+        return []
+    child = indent_of(settings[0])
     base = next(
         (
             i
             for i, line in enumerate(settings)
-            if indent(line) == child and re.match(r"""^\s*["']?base["']?:\s*(#.*)?$""", line)
+            if indent_of(line) == child and re.match(r"""^\s*["']?base["']?:\s*(#.*)?$""", line)
         ),
         None,
     )
     if base is None:
-        return ""
+        return []
     section: list[str] = []
     for line in settings[base + 1 :]:
-        if indent(line) <= child:
+        if indent_of(line) <= child:
             break
         section.append(line)
-    if not section:
-        return ""
-    grandchild = indent(section[0])
-    return "\n".join(line for line in section if indent(line) == grandchild)
+    return section
 
 
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
-    matches = list(MARKETING_VERSION_PATTERN.finditer(project_base_settings(PROJECT_FILE.read_text())))
-    if not matches:
+    section = project_base_settings(PROJECT_FILE.read_text())
+    if not section:
         raise RuntimeError(f"MARKETING_VERSION not found in settings.base of {PROJECT_FILE}")
-    if len(matches) > 1:
+    key_indent = indent_of(section[0])
+    keys = [
+        i
+        for i, line in enumerate(section)
+        if indent_of(line) == key_indent and MARKETING_VERSION_PATTERN.match(line)
+    ]
+    if not keys:
+        raise RuntimeError(f"MARKETING_VERSION not found in settings.base of {PROJECT_FILE}")
+    if len(keys) > 1:
         raise RuntimeError(f"MARKETING_VERSION is set more than once in settings.base of {PROJECT_FILE}; pass --version")
-    version = next((group for group in matches[0].groups() if group is not None), "").strip()
+    index = keys[0]
+    if index + 1 < len(section) and indent_of(section[index + 1]) > key_indent:
+        raise RuntimeError(f"MARKETING_VERSION must be a single-line value in {PROJECT_FILE}")
+    match = MARKETING_VERSION_PATTERN.match(section[index])
+    version = next((group for group in match.groups() if group is not None), "").strip()
     if not version:
         raise RuntimeError(f"MARKETING_VERSION has no value in {PROJECT_FILE}")
     if not VERSION_PATTERN.fullmatch(version):
