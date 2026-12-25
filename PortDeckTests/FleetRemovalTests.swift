@@ -138,6 +138,56 @@ final class FleetRemovalTests: XCTestCase {
         XCTAssertNil(remaining)
     }
 
+    func testFailedSaveKeepsSessionWithoutLogoutUntilRemovalSucceeds() async throws {
+        let fixture = try Fixture()
+        let key = fixture.instance.baseURLString
+        await fixture.state.api.sessions.seed("fixture-session", for: key)
+        fixture.events.failSave = true
+
+        await assertAsyncThrows(try await fixture.remove()) { XCTAssertEqual($0 as? Failure, .save) }
+
+        XCTAssertEqual(fixture.sessionKeychain.data(account: key), Data("fixture-session".utf8))
+        let kept = await fixture.state.api.sessions.token(for: key)
+        XCTAssertEqual(kept, "fixture-session")
+
+        fixture.events.failSave = false
+        try await fixture.remove()
+
+        XCTAssertNil(fixture.sessionKeychain.data(account: key))
+        let remaining = await fixture.state.api.sessions.token(for: key)
+        XCTAssertNil(remaining)
+        var attempts = 0
+        while await fixture.transport.paths.isEmpty, attempts < 200 {
+            attempts += 1
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let paths = await fixture.transport.paths
+        XCTAssertEqual(paths, ["/api/auth/logout"], "Only the successful removal logs out")
+    }
+
+    func testEndpointEditDuringRemovalRestoresSessionToTheRemovedEndpoint() async throws {
+        let fixture = try Fixture()
+        let key = fixture.instance.baseURLString
+        let edited = "https://edited.example"
+        await fixture.state.api.sessions.seed("fixture-session", for: key)
+        nonisolated(unsafe) let instance = fixture.instance
+        // The removal is suspended on its worker here, so the main queue is free.
+        fixture.credentials.onRemove = { DispatchQueue.main.sync { instance.baseURLString = edited } }
+
+        await assertAsyncThrows(try await fixture.remove()) { error in
+            guard case FleetSyncError.fleetChanged = error else {
+                return XCTFail("Expected fleetChanged, got \(error)")
+            }
+        }
+
+        XCTAssertEqual(fixture.sessionKeychain.data(account: key), Data("fixture-session".utf8))
+        let kept = await fixture.state.api.sessions.token(for: key)
+        XCTAssertEqual(kept, "fixture-session")
+        XCTAssertNil(fixture.sessionKeychain.data(account: edited), "A token never follows an edited address")
+        let paths = await fixture.transport.paths
+        XCTAssertTrue(paths.isEmpty)
+    }
+
     func testRemovalSelectsRemainingRowAndPreservesOtherSelection() async throws {
         let fixture = try Fixture()
         let other = PortOSInstance(syncedProfile: SyncedInstanceProfile(instance: fixture.instance))
@@ -236,6 +286,7 @@ private final class RemovalCredentialStore: CredentialStore, @unchecked Sendable
     let events: Events
     var failure: Failure?
     var value: String? = "fixture-password"
+    var onRemove: (@Sendable () -> Void)?
     init(events: Events) { self.events = events }
     func password(for instanceID: UUID) throws -> String? { value }
     func setPassword(_ password: String, for instanceID: UUID) throws { value = password }
@@ -243,6 +294,7 @@ private final class RemovalCredentialStore: CredentialStore, @unchecked Sendable
         events.values.append("credential")
         if let failure { throw failure }
         value = nil
+        onRemove?()
     }
     func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws {}
 }
