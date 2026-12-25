@@ -28,10 +28,6 @@ jobs:
       - name: Setup Xcode
         run: ./scripts/select_xcode.sh
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-
       - name: Test deployment scripts and app icon opacity
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
@@ -93,10 +89,6 @@ jobs:
         with:
           go-version: '1.27.3'
           cache-dependency-path: Native/TailcatBridge/go.sum
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
 
       - name: Check release export configuration before signing
         run: |
@@ -238,18 +230,17 @@ jobs:
             -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
 
       - name: Upload to TestFlight
-        uses: apple-actions/upload-testflight-build@665328adbecbc3ad929d3da710696d928b8a7ba9 # v5.9.0
-        with:
-          app-path: 'build/export/PortDeck.ipa'
-          # Match deploy.sh's upload protocol. Our next step owns processing checks;
-          # do not ask the action to manage optional TestFlight app metadata.
-          backend: altool
-          wait-for-processing: 'false'
-          upload-attempts: '1'
-          upload-timeout-minutes: '20'
-          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
-          api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
-          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY_DIR="$RUNNER_TEMP/portdeck-asc/private_keys"
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+          KEY_DEST="$KEY_DIR/AuthKey_${APPSTORE_API_KEY_ID}.p8"
+          cp "$APPSTORE_API_PRIVATE_KEY_PATH" "$KEY_DEST"
+          chmod 600 "$KEY_DEST"
+          API_PRIVATE_KEYS_DIR="$KEY_DIR" ./scripts/upload_testflight.sh build/export/PortDeck.ipa
 
       - name: Wait for Apple processing
         run: python3 scripts/testflight_build.py wait "${{ steps.build.outputs.number }}"
@@ -266,6 +257,7 @@ jobs:
       - name: Remove temporary signing material
         if: always()
         run: |
+          rm -rf "$RUNNER_TEMP/portdeck-asc/private_keys"
           rm -f "$RUNNER_TEMP/portdeck-asc/AuthKey.p8" "$RUNNER_TEMP/portdeck-signing.p12"
           if [ -e "$RUNNER_TEMP/portdeck-signing.keychain-db" ]; then
             security delete-keychain "$RUNNER_TEMP/portdeck-signing.keychain-db" || true

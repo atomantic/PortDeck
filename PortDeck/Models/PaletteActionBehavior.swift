@@ -76,7 +76,7 @@ extension PaletteAction {
     /// Re-running one of these is safe, which is what makes scroll paging safe: widening the
     /// window re-invokes the action, and doing that to a writer would repeat its side effect.
     var isReadShaped: Bool {
-        guard destructive != true else { return false }
+        guard destructive != true, (try? PortOSAPIClient.pathID(id)) != nil else { return false }
         // Humanizing splits on separators *and* camel-case boundaries, so a `listRecent`
         // or `recent_clearAll` id tokenizes the same way a snake_case one does.
         let components = id

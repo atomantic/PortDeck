@@ -130,4 +130,12 @@ final class PaletteActionBehaviorTests: XCTestCase {
         )
         XCTAssertEqual(action.orderedParameters.map(\.name), ["mode", "alpha", "zebra"])
     }
+
+    func testInvalidPathIDsNeverQualifyAsReadShapedOrReaders() throws {
+        for invalid in ["list_/../../../cos/tasks", "..", "list/a", "status?x=1", "status#frag", "list%2F"] {
+            let action = try PaletteActionFixture.make(id: invalid, properties: "{}")
+            XCTAssertFalse(action.isReadShaped, "\(invalid) must not be read-shaped")
+            XCTAssertFalse(action.isReader, "\(invalid) must not auto-run as a reader")
+        }
+    }
 }

@@ -16,6 +16,13 @@ final class RemoteDesktopTests: XCTestCase {
         XCTAssertFalse(unavailable.canOpen(usingTailcat: true))
     }
 
+    func testUnsupportedHostNeverOpensEvenWhenOtherFlagsAllowIt() throws {
+        let json = Data(#"{"supported":false,"configured":true,"available":true,"requiresPortOSAuth":false,"platform":"linux","port":5900,"setupCommand":"","tailcatIngressSupported":true}"#.utf8)
+        let status = try JSONDecoder().decode(RemoteDesktopStatus.self, from: json)
+        XCTAssertFalse(status.canOpen(usingTailcat: false))
+        XCTAssertFalse(status.canOpen(usingTailcat: true))
+    }
+
     func testViewerURLStaysOnConfiguredInstanceOrigin() throws {
         let session = RemoteDesktopSession(
             viewerPath: "/remote-desktop?token=example-token",

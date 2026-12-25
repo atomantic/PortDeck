@@ -89,6 +89,51 @@ final class FleetRefreshTests: XCTestCase {
         XCTAssertEqual(instance.connectionState, .needsPassword)
     }
 
+    func testReachableRefusalsPersistDisplayableErrorWhileStayingOnline() async throws {
+        let refusals: [(status: Int, code: String, message: String)] = [
+            (403, "FORBIDDEN", "Host control is closed"),
+            (429, "AUTH_RATE_LIMITED", "Too many attempts"),
+        ]
+        for refusal in refusals {
+            let context = try makeContext()
+            let instance = makeInstance(0, in: context)
+            let transport = refusedTopologyTransport(status: refusal.status, code: refusal.code, message: refusal.message)
+            await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+            XCTAssertEqual(instance.connectionState, .online, "status \(refusal.status)")
+            let error = try XCTUnwrap(instance.lastError, "status \(refusal.status)")
+            XCTAssertTrue(error.contains(refusal.message), "status \(refusal.status): \(error)")
+        }
+    }
+
+    func testSuccessfulRefreshClearsPersistedFleetError() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        let refused = refusedTopologyTransport(status: 403, code: "FORBIDDEN", message: "Host control is closed")
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: refused), credentials: DemoCredentialStore())
+        XCTAssertNotNil(instance.lastError)
+
+        let recovered = ScriptedTransport { request in
+            if request.url?.path == "/api/system/health" {
+                return .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
+            }
+            return .init(body: #"{"peers":[]}"#)
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: recovered), credentials: DemoCredentialStore())
+
+        XCTAssertNil(instance.lastError)
+        XCTAssertEqual(instance.connectionState, .online)
+    }
+
+    private func refusedTopologyTransport(status: Int, code: String, message: String) -> ScriptedTransport {
+        ScriptedTransport { request in
+            if request.url?.path == "/api/system/health" {
+                return .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
+            }
+            return .init(status: status, body: #"{"code":"\#(code)","message":"\#(message)"}"#)
+        }
+    }
+
     private func makeContext() throws -> ModelContext {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return ModelContext(try ModelContainer(for: PortOSInstance.self, configurations: config))

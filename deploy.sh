@@ -135,20 +135,7 @@ xcodegen generate
 
 if ! $SKIP_TESTS; then
     echo "🧪 Running tests..."
-    DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-preferred = ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15']
-for name in preferred:
-    for runtime, devices in data.get('devices', {}).items():
-        for d in devices:
-            if d['name'] == name and d.get('isAvailable', False):
-                print(d['udid']); sys.exit(0)
-for runtime, devices in data.get('devices', {}).items():
-    for d in devices:
-        if 'iPhone' in d['name'] and d.get('isAvailable', False):
-            print(d['udid']); sys.exit(0)
-" 2>/dev/null)
+    DEVICE_ID=$(python3 scripts/select_ios_simulator.py)
     if [ -z "$DEVICE_ID" ]; then
         echo "❌ No available iPhone simulator found for tests"
         exit 1
@@ -194,10 +181,6 @@ cat > "$EXPORT_PLIST" <<EOF
 </dict>
 </plist>
 EOF
-
-# altool exits 0 even when uploads fail — grep for definitive banners only.
-# Do NOT grep plain "ERROR: " — altool emits normal retry events as ERRORs.
-FAIL_MARKERS="UPLOAD FAILED|Validation failed \(|ERROR ITMS-|product-errors"
 
 UPLOADED_ONE=false
 inter_upload_delay() {
@@ -254,22 +237,7 @@ if $BUILD_IOS; then
 
     inter_upload_delay
     echo "🚀 Uploading iOS to TestFlight..."
-    IOS_UPLOAD_LOG="$BUILD_DIR/ios_upload.log"
-    set +e
-    # Xcode 26 resolves the App Store record reliably when the package is
-    # supplied through --file. The positional form can report that a valid
-    # bundle ID has no matching Apple ID.
-    xcrun altool --upload-package \
-        --file "$IPA_PATH" \
-        --apiKey "$APPSTORE_API_KEY_ID" \
-        --apiIssuer "$APPSTORE_ISSUER_ID" \
-        2>&1 | tee "$IOS_UPLOAD_LOG"
-    IOS_UPLOAD_STATUS=${PIPESTATUS[0]}
-    set -e
-    if [ "$IOS_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$IOS_UPLOAD_LOG"; then
-        echo "❌ iOS upload failed — see errors above"
-        exit 1
-    fi
+    ./scripts/upload_testflight.sh "$IPA_PATH" "$BUILD_DIR/ios_upload.log"
     echo "✅ iOS upload complete!"
     UPLOADED_ONE=true
 fi
@@ -313,18 +281,7 @@ if $BUILD_MACOS; then
 
     inter_upload_delay
     echo "🚀 Uploading macOS to TestFlight..."
-    MACOS_UPLOAD_LOG="$BUILD_DIR/macos_upload.log"
-    set +e
-    xcrun altool --upload-package \
-        --file "$PKG_PATH" \
-        --apiKey "$APPSTORE_API_KEY_ID" \
-        --apiIssuer "$APPSTORE_ISSUER_ID" 2>&1 | tee "$MACOS_UPLOAD_LOG"
-    MACOS_UPLOAD_STATUS=${PIPESTATUS[0]}
-    set -e
-    if [ "$MACOS_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$MACOS_UPLOAD_LOG"; then
-        echo "❌ macOS upload failed — see errors above"
-        exit 1
-    fi
+    ./scripts/upload_testflight.sh "$PKG_PATH" "$BUILD_DIR/macos_upload.log"
     echo "✅ macOS upload complete!"
     UPLOADED_ONE=true
 fi
@@ -368,18 +325,7 @@ if $BUILD_WATCH; then
 
     inter_upload_delay
     echo "🚀 Uploading watchOS to TestFlight..."
-    WATCH_UPLOAD_LOG="$BUILD_DIR/watch_upload.log"
-    set +e
-    xcrun altool --upload-package \
-        --file "$WATCH_IPA" \
-        --apiKey "$APPSTORE_API_KEY_ID" \
-        --apiIssuer "$APPSTORE_ISSUER_ID" 2>&1 | tee "$WATCH_UPLOAD_LOG"
-    WATCH_UPLOAD_STATUS=${PIPESTATUS[0]}
-    set -e
-    if [ "$WATCH_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$WATCH_UPLOAD_LOG"; then
-        echo "❌ watchOS upload failed — see errors above"
-        exit 1
-    fi
+    ./scripts/upload_testflight.sh "$WATCH_IPA" "$BUILD_DIR/watch_upload.log"
     echo "✅ watchOS upload complete!"
     UPLOADED_ONE=true
 fi
