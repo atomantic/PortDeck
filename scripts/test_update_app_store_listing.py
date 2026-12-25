@@ -218,6 +218,18 @@ class MarketingVersionTests(unittest.TestCase):
         )
         self.assertEqual(listing.read_marketing_version(), "1.1.0")
 
+    def test_comments_and_block_scalars_do_not_hide_or_fake_the_version(self) -> None:
+        self.project.write_text(
+            "settings:\n"
+            "# column-zero comment before base\n"
+            "  base:\n"
+            "    OTHER_FLAGS: |\n"
+            "      MARKETING_VERSION: 9.9.9\n"
+            "    # comment aligned with keys\n"
+            '    MARKETING_VERSION: "1.1.0"\n'
+        )
+        self.assertEqual(listing.read_marketing_version(), "1.1.0")
+
     def test_target_only_setting_is_not_used(self) -> None:
         self.project.write_text('targets:\n  Ext:\n    settings:\n      MARKETING_VERSION: "2.0.0"\n')
         with self.assertRaisesRegex(RuntimeError, "not found in settings.base"):

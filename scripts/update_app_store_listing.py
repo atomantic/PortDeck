@@ -75,25 +75,32 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def project_base_settings(text: str) -> str:
-    """Return the lines under the project-level settings.base mapping (no YAML parser)."""
+    """Return the direct child lines of the project-level settings.base mapping (no YAML parser)."""
     lines = text.splitlines()
     start = next((i for i, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
     if start is None:
         return ""
     base_indent = None
+    child_indent = None
     body: list[str] = []
     for line in lines[start + 1 :]:
-        if line.strip() and not line[0].isspace():
-            break
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
         indent = len(line) - len(line.lstrip(" "))
         if base_indent is None:
+            if indent == 0:
+                break
             match = re.match(r"^( +)base:\s*(#.*)?$", line)
             if match:
                 base_indent = len(match.group(1))
             continue
-        if line.strip() and indent <= base_indent:
+        if indent <= base_indent:
             break
-        body.append(line)
+        if child_indent is None:
+            child_indent = indent
+        if indent == child_indent:
+            body.append(line)
     return "\n".join(body)
 
 
