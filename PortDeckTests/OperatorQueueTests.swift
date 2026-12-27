@@ -3,25 +3,23 @@ import XCTest
 
 @MainActor
 final class OperatorQueueTests: XCTestCase {
-    func testTaskListUsesUserTotalAndBoundedOffsetsThenDecodesNestedDetail() async throws {
+    func testTaskListShowsOpenAndNewestFinishedThenPagesOlderWithoutRepeatsAndDecodesNestedDetail() async throws {
         let transport = OperatorTransport { request, count in
             let path = request.url?.path
-            if path == "/api/cos/tasks" {
-                if count == 0 {
-                    let rows = (0..<20).map { index in
-                        #"{"id":"task-\#(index)","description":"Check \#(index)","status":"pending"}"#
-                    }.joined(separator: ",")
-                    return (200, #"{"user":{"tasks":[\#(rows)]},"cos":{"tasks":[{"id":"internal"}]},"pagination":{"userTotal":21}}"#)
-                }
-                return (200, #"{"user":{"tasks":[{"id":"task-20","status":"paused_by_peer"}]},"pagination":{"userTotal":21}}"#)
-            }
-            if path == "/api/cos/tasks/task-20" {
-                if count == 2 {
-                    return (200, #"{"task":{"id":"task-20","status":"pending","metadata":{"targetInstanceId":"peer-1"}},"source":"user"}"#)
-                }
+            switch (path, count) {
+            case ("/api/cos/tasks/user", _):
+                return (200, #"{"tasks":[{"id":"open-b","status":"blocked"},{"id":"open-a","status":"paused_by_peer"}],"completedCount":4,"recentCompleted":[{"id":"just-done","completedAt":"2026-10-24T12:00:00.000Z"},{"id":"done-earlier","completedAt":"2026-10-20T12:00:00.000Z"}]}"#)
+            case ("/api/cos/tasks", 1):
+                return (200, #"{"items":[{"id":"just-done","status":"completed","metadata":{"completedAt":"2026-10-24T12:00:00.000Z"}},{"id":"old-1","status":"completed","metadata":{"completedAt":"2026-10-02T12:00:00.000Z"}}],"nextCursor":"old-1"}"#)
+            case ("/api/cos/tasks", _):
+                return (200, #"{"items":[{"id":"old-2","status":"completed","metadata":{"completedAt":"2026-10-10T12:00:00.000Z"}}],"nextCursor":null}"#)
+            case ("/api/cos/tasks/task-20", 3):
+                return (200, #"{"task":{"id":"task-20","status":"pending","metadata":{"targetInstanceId":"peer-1"}},"source":"user"}"#)
+            case ("/api/cos/tasks/task-20", _):
                 return (200, #"{"task":{"id":"task-20","status":"completed","metadata":{"targetInstanceId":"peer-1","taskOutcome":{"reason":"Backup verified."}}},"source":"user"}"#)
+            default:
+                return (404, #"{"code":"NOT_FOUND","message":"Task not found"}"#)
             }
-            return (404, #"{"code":"NOT_FOUND","message":"Task not found"}"#)
         }
         let api = PortOSAPIClient(transport: transport)
         let instance = profile("atlas.example")
@@ -29,11 +27,16 @@ final class OperatorQueueTests: XCTestCase {
         let credentials = OperatorCredentials()
 
         await model.load(for: instance, api: api, credentials: credentials)
-        XCTAssertEqual(model.tasks.count, 20)
+        XCTAssertEqual(model.openTasks.map(\.id), ["open-b", "open-a"])
+        XCTAssertEqual(model.openTasks.map(\.displayStatus), ["Blocked", "Paused By Peer"])
+        XCTAssertEqual(model.finishedTasks.map(\.id), ["just-done", "done-earlier"])
+        XCTAssertEqual(model.finishedTasks.map(\.displayStatus), ["Completed", "Completed"])
         XCTAssertTrue(model.canLoadMore)
         await model.load(for: instance, more: true, api: api, credentials: credentials)
-        XCTAssertEqual(model.tasks.count, 21)
-        XCTAssertEqual(model.tasks.last?.displayStatus, "Paused By Peer")
+        XCTAssertEqual(model.finishedTasks.map(\.id), ["just-done", "done-earlier", "old-1"])
+        XCTAssertTrue(model.canLoadMore)
+        await model.load(for: instance, more: true, api: api, credentials: credentials)
+        XCTAssertEqual(model.finishedTasks.map(\.id), ["just-done", "done-earlier", "old-2", "old-1"])
         XCTAssertFalse(model.canLoadMore)
 
         let baseURL = try XCTUnwrap(instance.baseURL)
@@ -49,15 +52,36 @@ final class OperatorQueueTests: XCTestCase {
         } catch PortOSAPIError.server(status: 404, message: _) {}
 
         let requests = await transport.requests
-        XCTAssertEqual(requests.prefix(2).map { query($0).first { $0.name == "offset" }?.value }, ["0", "20"])
-        XCTAssertEqual(requests.prefix(2).map { query($0).first { $0.name == "limit" }?.value }, ["20", "20"])
+        XCTAssertEqual(requests.first?.url?.path, "/api/cos/tasks/user")
+        XCTAssertNil(requests.first?.url?.query)
+        let pageQueries = requests.dropFirst().prefix(2).map { query($0) }
+        XCTAssertEqual(pageQueries.map { $0.first { $0.name == "cursor" }?.value }, [nil, "old-1"])
+        for items in pageQueries {
+            XCTAssertTrue(items.contains(URLQueryItem(name: "view", value: "completed")))
+            XCTAssertTrue(items.contains(URLQueryItem(name: "source", value: "user")))
+            XCTAssertTrue(items.contains(URLQueryItem(name: "limit", value: "20")))
+        }
         XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.host == "atlas.example" })
+    }
+
+    func testOlderPortOSFullQueueWithoutRecentCompletedSplitsGroupsNewestFirst() async {
+        let transport = OperatorTransport { _, _ in
+            (200, #"{"type":"user","tasks":[{"id":"oldest","status":"completed","metadata":{"completedAt":"2026-10-01T12:00:00.000Z"}},{"id":"open","status":"pending","metadata":{}},{"id":"newest","status":"completed","metadata":{"completedAt":"2026-10-24T12:00:00.000Z"}}],"grouped":{}}"#)
+        }
+        let model = TaskFollowUpModel()
+
+        await model.load(for: profile("atlas.example"), api: PortOSAPIClient(transport: transport), credentials: OperatorCredentials())
+
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.openTasks.map(\.id), ["open"])
+        XCTAssertEqual(model.finishedTasks.map(\.id), ["newest", "oldest"])
+        XCTAssertFalse(model.canLoadMore)
     }
 
     func testTaskResponseFromOldHostDoesNotReplaceSameTaskIDOnNewHost() async {
         let transport = OperatorTransport(suspendFirst: true) { request, _ in
             let host = request.url?.host ?? ""
-            return (200, #"{"user":{"tasks":[{"id":"same-id","description":"\#(host)","status":"pending"}]},"pagination":{"userTotal":1}}"#)
+            return (200, #"{"tasks":[{"id":"same-id","description":"\#(host)","status":"pending"}]}"#)
         }
         let atlas = profile("atlas.example")
         let home = profile("home.example")
@@ -71,7 +95,7 @@ final class OperatorQueueTests: XCTestCase {
         await old.value
 
         XCTAssertEqual(model.route, home.route)
-        XCTAssertEqual(model.tasks.first?.description, "home.example")
+        XCTAssertEqual(model.openTasks.first?.description, "home.example")
         XCTAssertNotEqual(
             QueueTaskReference(route: atlas.route, taskID: "same-id"),
             QueueTaskReference(route: home.route, taskID: "same-id")

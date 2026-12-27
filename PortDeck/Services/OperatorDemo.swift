@@ -74,18 +74,35 @@ struct OperatorDemo: Sendable {
             fixtures.createdTasks[id] = State.TaskFixture(description: description, runner: params["targetInstanceId"])
             return json(200, ["id": id, "status": "pending"])
         }
-        if method == "GET", path == tasksPath {
-            let offset = query.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
-            let created = fixtures.createdTasks.keys.sorted(by: >).compactMap { id in fixtures.createdTasks[id]?.row(id: id) }
-            let rows = created + [sample, ["id": missingID, "description": "Check an archived rehearsal task", "status": "completed"]]
+        let archived: [String: Any] = [
+            "id": missingID, "description": "Check an archived rehearsal task",
+            "completedAt": "2026-10-20T09:00:00.000Z"
+        ]
+        let older: [String: Any] = [
+            "id": "demo-task-older", "description": "Draft the rehearsal agenda", "status": "completed",
+            "metadata": ["completedAt": "2026-10-12T09:00:00.000Z"]
+        ]
+        if method == "GET", path == tasksPath + "/user" {
+            let created = fixtures.createdTasks.keys.sorted().compactMap { id in fixtures.createdTasks[id]?.row(id: id) }
+            let finished = created.filter { $0["status"] as? String == "completed" }.reversed().map { row in
+                var row = row
+                row["completedAt"] = "2026-10-24T09:00:00.000Z"
+                return row
+            }
+            let recent = finished + [archived]
             return json(200, [
-                "user": ["tasks": Array(rows.dropFirst(max(0, offset)).prefix(20))],
-                "pagination": ["userTotal": rows.count]
+                "tasks": [sample] + created.filter { $0["status"] as? String != "completed" },
+                "recentCompleted": recent,
+                "completedCount": recent.count + 1
             ])
+        }
+        if method == "GET", path == tasksPath, query.contains(URLQueryItem(name: "view", value: "completed")) {
+            return json(200, ["items": [older], "total": 1, "nextCursor": NSNull()])
         }
         if method == "GET", path.hasPrefix(tasksPath + "/") {
             let id = String(path.dropFirst(tasksPath.count + 1))
             if id == sharedID { return json(200, ["task": sample]) }
+            if id == older["id"] as? String { return json(200, ["task": older]) }
             if var task = fixtures.createdTasks[id] {
                 task.reads += 1
                 fixtures.createdTasks[id] = task

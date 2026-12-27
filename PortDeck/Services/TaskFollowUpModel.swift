@@ -14,7 +14,9 @@ struct QueuedCoSTask: Decodable, Identifiable, Sendable {
     let result: JSONValue?
     let error: JSONValue?
 
-    var displayStatus: String {
+    var displayStatus: String { Self.displayName(status: status) }
+
+    static func displayName(status: String?) -> String {
         switch status {
         case "pending": "Pending"
         case "in_progress": "In progress"
@@ -49,17 +51,46 @@ struct QueuedCoSTask: Decodable, Identifiable, Sendable {
     }
 }
 
-struct CoSTaskPage: Decodable, Sendable {
-    struct UserQueue: Decodable, Sendable {
-        let tasks: [QueuedCoSTask]
+/// The fields a task list row shows. Full prompts and results stay on the detail request.
+struct TaskListRow: Decodable, Identifiable, Sendable {
+    let id: String
+    var status: String?
+    let description: String?
+    /// ISO 8601 UTC, so string order is time order.
+    let completedAt: String?
+
+    var isFinished: Bool { status == "completed" }
+    var displayStatus: String { QueuedCoSTask.displayName(status: status) }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, status, description, completedAt, metadata
     }
 
-    struct Pagination: Decodable, Sendable {
-        let userTotal: Int
+    private struct Metadata: Decodable {
+        let completedAt: String?
     }
 
-    let user: UserQueue
-    let pagination: Pagination
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        status = try values.decodeIfPresent(String.self, forKey: .status)
+        description = try values.decodeIfPresent(String.self, forKey: .description)
+        // Compact rows carry the date at the top level; full task records nest it in metadata.
+        completedAt = try values.decodeIfPresent(String.self, forKey: .completedAt)
+            ?? (try? values.decodeIfPresent(Metadata.self, forKey: .metadata))?.completedAt
+    }
+}
+
+/// `GET /api/cos/tasks/user`. PortOS before 2.138.0 sends every task under `tasks` and no `recentCompleted`.
+struct UserTaskList: Decodable, Sendable {
+    let tasks: [TaskListRow]
+    let recentCompleted: [TaskListRow]?
+    let completedCount: Int?
+}
+
+struct CompletedTaskPage: Decodable, Sendable {
+    let items: [TaskListRow]
+    let nextCursor: String?
 }
 
 private struct CoSTaskDetailResponse: Decodable {
@@ -67,16 +98,18 @@ private struct CoSTaskDetailResponse: Decodable {
 }
 
 extension PortOSAPIClient {
-    func queuedUserTasks(offset: Int, baseURL: URL, password: String?) async throws -> CoSTaskPage {
-        try await request(
-            baseURL: baseURL,
-            path: "/api/cos/tasks",
-            queryItems: [
-                URLQueryItem(name: "limit", value: "20"),
-                URLQueryItem(name: "offset", value: String(offset))
-            ],
-            password: password
-        )
+    func userTaskList(baseURL: URL, password: String?) async throws -> UserTaskList {
+        try await request(baseURL: baseURL, path: "/api/cos/tasks/user", password: password)
+    }
+
+    func completedUserTasks(cursor: String?, baseURL: URL, password: String?) async throws -> CompletedTaskPage {
+        var queryItems = [
+            URLQueryItem(name: "view", value: "completed"),
+            URLQueryItem(name: "source", value: "user"),
+            URLQueryItem(name: "limit", value: "20")
+        ]
+        if let cursor { queryItems.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await request(baseURL: baseURL, path: "/api/cos/tasks", queryItems: queryItems, password: password)
     }
 
     func queuedTaskDetail(id: String, baseURL: URL, password: String?) async throws -> QueuedCoSTask? {
@@ -94,12 +127,15 @@ extension PortOSAPIClient {
 @Observable
 final class TaskFollowUpModel {
     private(set) var route: PortOSInstance.Route?
-    private(set) var tasks: [QueuedCoSTask] = []
+    /// Every unfinished task, in queue order.
+    private(set) var openTasks: [TaskListRow] = []
+    /// Completed tasks, newest first.
+    private(set) var finishedTasks: [TaskListRow] = []
     private(set) var canLoadMore = false
     private(set) var isLoading = false
     private(set) var error: String?
 
-    private var nextOffset = 0
+    private var nextCursor: String?
     private var requestID = UUID()
 
     func load(
@@ -112,13 +148,13 @@ final class TaskFollowUpModel {
         guard !Task.isCancelled, !more || (self.route == route && canLoadMore && !isLoading) else { return }
         if self.route != route {
             self.route = route
-            tasks = []
+            openTasks = []
+            finishedTasks = []
             canLoadMore = false
-            nextOffset = 0
+            nextCursor = nil
         }
         let id = UUID()
         requestID = id
-        let offset = more ? nextOffset : 0
         isLoading = true
         error = nil
         defer { if requestID == id { isLoading = false } }
@@ -126,17 +162,37 @@ final class TaskFollowUpModel {
         do {
             guard let baseURL = instance.baseURL else { throw PortOSAPIError.invalidResponse }
             let password = try credentials.password(for: route.id)
-            let page = try await api.queuedUserTasks(offset: offset, baseURL: baseURL, password: password)
-            try Task.checkCancellation()
-            guard requestID == id, instance.route == route else { return }
-            if !more { tasks = [] }
-            var existing = Set(tasks.map(\.id))
-            tasks.append(contentsOf: page.user.tasks.filter { existing.insert($0.id).inserted })
-            nextOffset = offset + page.user.tasks.count
-            canLoadMore = !page.user.tasks.isEmpty && nextOffset < page.pagination.userTotal
+            if more {
+                let page = try await api.completedUserTasks(cursor: nextCursor, baseURL: baseURL, password: password)
+                try Task.checkCancellation()
+                guard requestID == id, instance.route == route else { return }
+                var shown = Set((openTasks + finishedTasks).map(\.id))
+                let older = page.items.filter { shown.insert($0.id).inserted }
+                finishedTasks = Self.newestFirst(finishedTasks + older)
+                nextCursor = page.nextCursor
+                canLoadMore = nextCursor != nil
+            } else {
+                let list = try await api.userTaskList(baseURL: baseURL, password: password)
+                try Task.checkCancellation()
+                guard requestID == id, instance.route == route else { return }
+                let recent = (list.recentCompleted ?? []).map { row in
+                    var row = row
+                    row.status = "completed"
+                    return row
+                }
+                openTasks = list.tasks.filter { !$0.isFinished }
+                finishedTasks = Self.newestFirst(list.tasks.filter(\.isFinished) + recent)
+                nextCursor = nil
+                // Older PortOS already sent its whole list, so there is nothing more to page.
+                canLoadMore = list.recentCompleted.map { (list.completedCount ?? 0) > $0.count } ?? false
+            }
         } catch {
             guard !(error is CancellationError), !Task.isCancelled, requestID == id, instance.route == route else { return }
             self.error = error.portOSDescription(instanceName: instance.displayName)
         }
+    }
+
+    private static func newestFirst(_ rows: [TaskListRow]) -> [TaskListRow] {
+        rows.sorted { ($0.completedAt ?? "") > ($1.completedAt ?? "") }
     }
 }
