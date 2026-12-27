@@ -2,11 +2,16 @@
 
 Only ordinary files that no build, script or test reads may skip native
 validation, on pull requests and pushes alike. A push that changes only those
-files also skips deployment. Manual runs always validate and deploy.
+files also skips deployment. A push whose tree a pull request run already
+tested skips native validation but still deploys. Manual runs always validate
+and deploy.
 """
 import argparse
+import json
+import os
 import re
 import subprocess
+import sys
 
 SHA = re.compile(r"[0-9a-f]{40}")
 REGULAR = {b"100644", b"000000"}
@@ -78,6 +83,46 @@ def app_changed(event, base, head):
                 and docs_only(git(*DIFF, base, "HEAD")))
 
 
+def gh_api(path):
+    return subprocess.check_output(["gh", "api", path], timeout=60)
+
+
+def trusted_marker(artifact, name):
+    """An unexpired artifact with this exact name, uploaded by a run of this
+    repository's own code. A fork's pull request can upload any artifact name.
+    """
+    if artifact.get("name") != name or artifact.get("expired") is not False:
+        return False
+    run = artifact.get("workflow_run") or {}
+    repository = run.get("repository_id")
+    return type(repository) is int and run.get("head_repository_id") == repository
+
+
+def already_tested(head):
+    """Whether a passing pull request run left a marker for exactly the pushed
+    tree. Any doubt, including any failure to find out, means no.
+    """
+    try:
+        repository = os.environ["GITHUB_REPOSITORY"]
+        if git("rev-parse", "HEAD").decode().strip() != head:
+            return False
+        tree = git("rev-parse", "HEAD^{tree}").decode().strip()
+        if not SHA.fullmatch(tree):
+            return False
+        name = "native-ok-" + tree
+        listing = json.loads(gh_api(
+            f"repos/{repository}/actions/artifacts?name={name}&per_page=100"))
+        found = any(trusted_marker(item, name) for item in listing["artifacts"])
+    except Exception as error:  # Fail closed: run the native job instead.
+        print(f"Marker lookup failed, running native validation: {error!r}",
+              file=sys.stderr)
+        return False
+    # stdout is the step's output file, so diagnostics go to stderr.
+    print(f"{name}: {'found, skipping' if found else 'not found, running'} "
+          "native validation", file=sys.stderr)
+    return found
+
+
 def gate_passes(preflight, native_required_value, native):
     if preflight != "success":
         return False
@@ -101,10 +146,12 @@ def main():
     gate.add_argument("native")
     args = parser.parse_args()
     if args.command == "classify":
-        changed = str(app_changed(args.event, args.base, args.head)).lower()
+        changed = app_changed(args.event, args.base, args.head)
         # Separate outputs: skipping tests for an already-tested change must
         # not also skip its deployment.
-        print(f"native_required={changed}\napp_changed={changed}")
+        native = changed and not (args.event == "push" and already_tested(args.head))
+        print(f"native_required={str(native).lower()}\n"
+              f"app_changed={str(changed).lower()}")
     elif not gate_passes(args.preflight, args.native_required, args.native):
         raise SystemExit(
             f"Required CI failed: preflight={args.preflight}, "
