@@ -110,6 +110,12 @@ struct TasksView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                if let caption = remoteRunnerCaption(for: selectedInstance) {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 if composer.currentRoute == selectedInstance?.route, let lookupError = composer.lookupError {
                     if let targetName = composer.selectedTargetName {
                         InlineMessage(
@@ -172,6 +178,16 @@ struct TasksView: View {
                 .disabled(!composer.canSubmit(on: selectedInstance?.route))
             }
         }
+    }
+
+    /// A peer runs this instance's tasks only if that peer allows tasks from this instance, which PortDeck cannot read.
+    private func remoteRunnerCaption(for instance: PortOSInstance?) -> String? {
+        guard let instance, composer.currentRoute == instance.route, !composer.isLoading,
+              composer.selectedTargetID != nil,
+              let name = composer.selectedTargetName,
+              composer.assignableInstances.first(where: { $0.instanceID == composer.selectedTargetID })?.isSelf != true
+        else { return nil }
+        return "\(name) runs this only if it allows tasks from \(instance.displayName). Check PortOS → Instances on \(name)."
     }
 
     private func recentPanel(for instance: PortOSInstance) -> some View {
