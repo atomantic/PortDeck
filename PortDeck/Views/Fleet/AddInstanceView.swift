@@ -90,7 +90,7 @@ struct AddInstanceView: View {
                                     if let version = health.version { Text("v\(version)").font(.caption.monospaced()) }
                                 }
                                 LabeledContent("Host", value: health.hostname)
-                                LabeledContent("Authentication", value: requiresPassword ? "Password required" : "Tailnet trust")
+                                LabeledContent("Authentication", value: requiresPassword ? "Password required" : "No password set")
                                 if requiresPassword {
                                     SecureField("PortOS password", text: $password)
                                         .textContentType(.password)
@@ -207,6 +207,8 @@ struct AddInstanceView: View {
         } catch {
             // Do not leave a session behind for a profile that was never saved.
             if openedSession { await appState.api.endSession(baseURL: discoveredURL) }
+            // Discover again, so a password set since the last check is picked up.
+            if error as? PortOSAPIError == .instancePasswordRequired { self.health = nil }
             let label = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
             errorMessage = error.portOSDescription(instanceName: label.isEmpty ? health.name : label)
         }
