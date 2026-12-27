@@ -7,6 +7,7 @@ import sys
 
 RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-"
 IPHONE_PRO_MAX = re.compile(r"iPhone (\d+) Pro Max")
+FIRST_6_9_INCH_GENERATION = 15
 IPAD_RANKS = (
     # 13-inch iPad Pro first, then a 13-inch iPad Air, then the 12.9-inch iPad Pro.
     re.compile(r"iPad Pro 13-inch(?: \(.+\))?"),
@@ -31,8 +32,11 @@ def _candidates(data):
 
 def _iphone_rank(name):
     match = IPHONE_PRO_MAX.fullmatch(name)
-    # Higher generation number wins; the screen size is the same for each generation.
-    return (0, -int(match.group(1))) if match else None
+    # iPhone 15 Pro Max and later share the 1320x2868 screen the 6.9-inch slot expects.
+    # Higher generation number wins.
+    if not match or int(match.group(1)) < FIRST_6_9_INCH_GENERATION:
+        return None
+    return (0, -int(match.group(1)))
 
 
 def _ipad_rank(name):

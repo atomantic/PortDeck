@@ -211,6 +211,11 @@ class DeviceSelectionTests(unittest.TestCase):
         self.assertEqual(self.chosen("iphone", "iPhone 15 Pro Max", "iPhone 19 Pro Max"),
                          "iPhone 19 Pro Max")
 
+    def test_iphone_pro_max_older_than_15_is_rejected(self):
+        self.assertEqual(self.chosen("iphone", "iPhone 14 Pro Max", "iPhone 15 Pro Max"),
+                         "iPhone 15 Pro Max")
+        self.assertIsNone(self.chosen("iphone", "iPhone 14 Pro Max"))
+
     def test_iphone_without_pro_max_is_rejected(self):
         self.assertIsNone(self.chosen("iphone", "iPhone 18 Pro", "iPhone 17 Air"))
 
