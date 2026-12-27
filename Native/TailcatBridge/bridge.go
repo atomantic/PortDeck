@@ -28,6 +28,11 @@ const ingressPort = 5565
 const authHeader = "X-PortDeck-Tunnel"
 const authCookie = "PortDeckTunnel"
 
+// Some PortOS routes answer only when the work is done. The app sets the shorter
+// per-request limits, so this stays above its longest one (330 seconds): the app
+// must time out first, to report that the work may still be running.
+const responseHeaderTimeout = 345 * time.Second
+
 var errAddress = errors.New("Use the full, PSK-protected Tailcat address copied privately from PortOS")
 
 // NewDeviceKey generates a private identity. The caller must put it in the
@@ -171,7 +176,7 @@ func newTunnel(origin string, dial func(context.Context, string, string) (net.Co
 	localOrigin := "http://" + ln.Addr().String()
 	t.transport = &http.Transport{
 		Proxy: nil, DialContext: dial, ForceAttemptHTTP2: false,
-		TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 30 * time.Second,
+		TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: responseHeaderTimeout,
 		IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 4,
 	}
 	proxy := &httputil.ReverseProxy{
