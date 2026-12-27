@@ -14,6 +14,7 @@ permissions:
 
 env:
   IPHONEOS_DEPLOYMENT_TARGET: ${{ vars.IPHONEOS_DEPLOYMENT_TARGET }}
+  GO_VERSION: '1.27.3'
 
 jobs:
   preflight:
@@ -59,20 +60,35 @@ jobs:
       - name: Test macOS Xcode selection script
         run: python3 -m unittest discover -s scripts -p 'test_select_xcode.py'
 
+      - name: Read Xcode build for Tailcat cache key
+        id: xcode
+        run: echo "build=$(xcodebuild -version | awk '/^Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore built Tailcat framework
+        id: tailcat-framework
+        uses: actions/cache@v6
+        with:
+          path: Vendor/PortDeckTailcat.xcframework
+          key: tailcat-framework-${{ runner.os }}-xcode-${{ steps.xcode.outputs.build }}-go-${{ env.GO_VERSION }}-${{ hashFiles('Native/TailcatBridge/**', 'scripts/build_tailcat_bridge.sh') }}
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - uses: actions/setup-go@v7
+        if: steps.tailcat-framework.outputs.cache-hit != 'true'
         with:
-          go-version: '1.27.3'
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: Native/TailcatBridge/go.sum
 
       - name: Verify and build native Tailcat transport
+        if: steps.tailcat-framework.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           (cd Native/TailcatBridge && go test -race -tags="$(cat build-tags.txt)" ./...)
           ./scripts/build_tailcat_bridge.sh
-          xcodegen generate
+
+      - name: Generate Xcode project
+        run: xcodegen generate
 
       - name: List available simulators and runtimes
         run: |
@@ -129,9 +145,21 @@ jobs:
       - name: Set up Xcode
         run: ./scripts/select_xcode.sh
 
-      - uses: actions/setup-go@v7
+      - name: Read Xcode build for Tailcat cache key
+        id: xcode
+        run: echo "build=$(xcodebuild -version | awk '/^Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore built Tailcat framework
+        id: tailcat-framework
+        uses: actions/cache@v6
         with:
-          go-version: '1.27.3'
+          path: Vendor/PortDeckTailcat.xcframework
+          key: tailcat-framework-${{ runner.os }}-xcode-${{ steps.xcode.outputs.build }}-go-${{ env.GO_VERSION }}-${{ hashFiles('Native/TailcatBridge/**', 'scripts/build_tailcat_bridge.sh') }}
+
+      - uses: actions/setup-go@v7
+        if: steps.tailcat-framework.outputs.cache-hit != 'true'
+        with:
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: Native/TailcatBridge/go.sum
 
       - name: Check release export configuration before signing
@@ -170,11 +198,12 @@ jobs:
           echo "### TestFlight build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
           echo "Source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build native Tailcat transport and generate project
-        run: |
-          set -euo pipefail
-          ./scripts/build_tailcat_bridge.sh
-          xcodegen generate
+      - name: Build native Tailcat transport
+        if: steps.tailcat-framework.outputs.cache-hit != 'true'
+        run: ./scripts/build_tailcat_bridge.sh
+
+      - name: Generate Xcode project
+        run: xcodegen generate
 
       - name: Require CI signing certificate secrets
         env:
