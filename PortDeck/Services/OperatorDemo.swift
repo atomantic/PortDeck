@@ -75,7 +75,6 @@ struct OperatorDemo: Sendable {
         let tasksPath = "/api/cos/tasks"
         let sharedID = "demo-task-shared"
         let missingID = "demo-task-missing"
-        let refreshedID = "demo-task-refreshed"
         let sample = sharedTask(on: host, id: sharedID)
         if method == "POST", path == tasksPath {
             guard let description = params["description"], !description.contains("[demo error]") else { return nil }
