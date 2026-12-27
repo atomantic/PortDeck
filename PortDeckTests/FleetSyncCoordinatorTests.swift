@@ -225,7 +225,7 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         let cloud = InMemoryKeychainItemClient()
         let old = try Device(cloud)
         let new = try Device(cloud)
-        _ = try old.add(password: nil)
+        let oldRow = try old.add(password: nil)
         _ = try await old.app.setICloudSyncEnabled(true, modelContext: old.context)
         let added = try new.add(password: "typed-password")
         var session = PostPracticeSession(
@@ -238,9 +238,15 @@ final class FleetSyncCoordinatorTests: XCTestCase {
 
         _ = try await new.app.setICloudSyncEnabled(true, modelContext: new.context)
 
-        XCTAssertEqual(try new.rows().count, 2)
+        XCTAssertEqual(try new.rows().map(\.localID), [added.localID])
         XCTAssertEqual(new.app.postPracticeRuns.pending[added.localID]?.id, result.id)
         XCTAssertEqual(try new.app.credentials.password(for: added.localID), "typed-password")
+        XCTAssertEqual(try new.store.loadProfiles().map(\.localID), [oldRow.localID])
+
+        new.app.postPracticeRuns.discard(result)
+        _ = try await new.app.synchronizeFleet(modelContext: new.context)
+
+        XCTAssertEqual(try new.rows().map(\.localID), [oldRow.localID])
     }
 
     func testResultRecordedDuringTheScanStopsTheReplacement() async throws {

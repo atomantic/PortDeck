@@ -52,7 +52,7 @@ struct FleetSyncCoordinator {
         // Check before any credential side effects, and again after suspension.
         var localByID = try validatedRows()
         willCommit()
-        if optingIn || !plan.retirements.isEmpty || !plan.replacements.isEmpty {
+        if optingIn || !plan.retirements.isEmpty {
             try await worker.updateCredentials(plan)
             localByID = try validatedRows()
         }
@@ -157,11 +157,18 @@ actor FleetSyncWorker {
         var uploads: [UUID] = []
         var retirements: [(SyncedInstanceProfile, Bool)] = []
         var replacements: [(SyncedInstanceProfile, SyncedInstanceProfile)] = []
+        var heldBack: Set<UUID> = []
         for profile in local {
-            if !publishedIDs.contains(profile.localID), !unsentResultIDs.contains(profile.localID),
+            if !publishedIDs.contains(profile.localID),
                let remote = arriving.first(where: { $0.baseURLString == profile.baseURLString })
                 ?? arriving.first(where: { $0.isSameServer(as: profile) }) {
-                replacements.append((profile, remote))
+                // Replacing now would discard an unsent result, and publishing or
+                // importing now would leave a pair that no later sync merges.
+                if unsentResultIDs.contains(profile.localID) {
+                    heldBack.insert(remote.localID)
+                } else {
+                    replacements.append((profile, remote))
+                }
             } else if let remote = winners[profile.localID], remote.supersedes(profile) {
                 if remote.isDeleted || remote.baseURLString != profile.baseURLString {
                     retirements.append((profile, remote.isDeleted))
@@ -173,6 +180,9 @@ actor FleetSyncWorker {
                 winners[profile.localID] = profile
             }
         }
+        for id in heldBack where !replacements.contains(where: { $0.1.localID == id }) {
+            winners[id] = nil
+        }
         return Plan(previous: previous, winners: Array(winners.values),
                     uploads: optingIn ? uploads : nil, retirements: retirements, replacements: replacements)
     }
@@ -181,10 +191,6 @@ actor FleetSyncWorker {
         try Task.checkCancellation()
         if let uploads = plan.uploads {
             try credentials.migratePasswords(for: uploads, toICloud: true)
-        }
-        for (local, remote) in plan.replacements where local.baseURLString == remote.baseURLString {
-            // iCloud's password wins; this only covers one it does not have.
-            try credentials.adoptPassword(from: local.localID, to: remote.localID)
         }
         for (local, deleted) in plan.retirements {
             try Task.checkCancellation()
@@ -202,9 +208,17 @@ actor FleetSyncWorker {
     /// Best effort: the rows are already gone, so a leftover item is unreachable.
     func discardSecrets(of replacements: [(local: SyncedInstanceProfile, remote: SyncedInstanceProfile)]) async {
         for (local, remote) in replacements {
-            try? credentials.removePassword(for: local.localID)
             // Sessions are stored by address, so a shared address keeps its session.
-            guard local.baseURLString != remote.baseURLString else { continue }
+            guard local.baseURLString != remote.baseURLString else {
+                do {
+                    // iCloud's password wins; this only covers one it does not have.
+                    // A failed copy keeps the original.
+                    try credentials.adoptPassword(from: local.localID, to: remote.localID)
+                    try credentials.removePassword(for: local.localID)
+                } catch {}
+                continue
+            }
+            try? credentials.removePassword(for: local.localID)
             let token = await api?.sessions.remove(for: local.baseURLString)
             if let url = URL(string: local.baseURLString) { api?.revokeSession(baseURL: url, token: token) }
         }
