@@ -212,6 +212,78 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
+
+    func testRecognizerRestartAfterPauseKeepsEarlierPhraseInOrder() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "Typed first.")
+        harness.emit(spoken: "Met Sam about the launch", endsUtterance: true)
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch")
+
+        harness.emit(spoken: "Then booked flights")
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch Then booked flights")
+
+        harness.emit(spoken: "Then booked flights today", endsUtterance: true)
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch Then booked flights today")
+    }
+
+    func testFullTextResultsAfterPauseDoNotRepeatEarlierPhrase() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "Typed first.")
+        harness.emit(spoken: "Met Sam", endsUtterance: false)
+        harness.emit(spoken: "Met Sam about the launch", endsUtterance: true)
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch")
+
+        harness.emit(spoken: "Met Sam about the launch then booked flights")
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch then booked flights")
+
+        harness.emit(spoken: "Met Sam about the launch then booked flights", endsUtterance: true)
+        harness.emit(spoken: "Met Sam about the launch then booked flights today")
+        XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch then booked flights today")
+    }
+
+    func testCorrectionWithinCurrentPhraseReplacesEarlierWording() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "")
+        harness.emit(spoken: "Met Sam about the lunch")
+        XCTAssertEqual(controller.transcript, "Met Sam about the lunch")
+
+        harness.emit(spoken: "Met Sam about the launch", endsUtterance: true)
+        XCTAssertEqual(controller.transcript, "Met Sam about the launch")
+
+        harness.emit(spoken: "Met Sam about the launch date")
+        XCTAssertEqual(controller.transcript, "Met Sam about the launch date")
+    }
+
+    func testCorrectionAfterRestartOnlyChangesTheNewPhrase() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "")
+        harness.emit(spoken: "Met Sam about the launch", endsUtterance: true)
+        harness.emit(spoken: "Then booked fights")
+        harness.emit(spoken: "Then booked flights")
+        XCTAssertEqual(controller.transcript, "Met Sam about the launch Then booked flights")
+    }
+
+    func testRestartedDictationSessionClearsEarlierPhrases() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "")
+        harness.emit(spoken: "First session words", endsUtterance: true)
+        harness.emit(spoken: "more words")
+        controller.stop()
+
+        await controller.start(initialText: "")
+        harness.emit(spoken: "second session")
+        XCTAssertEqual(controller.transcript, "second session")
+    }
 }
 
 @MainActor
@@ -241,11 +313,17 @@ private final class CaptureHarness {
         )
     }
 
-    func emit(spoken: String? = nil, isFinal: Bool = false, errorDescription: String? = nil) {
+    func emit(
+        spoken: String? = nil,
+        isFinal: Bool = false,
+        errorDescription: String? = nil,
+        endsUtterance: Bool = false
+    ) {
         lastOnEvent?(DictationController.RecognitionEvent(
             spoken: spoken,
             isFinal: isFinal,
-            errorDescription: errorDescription
+            errorDescription: errorDescription,
+            endsUtterance: endsUtterance
         ))
     }
 }
