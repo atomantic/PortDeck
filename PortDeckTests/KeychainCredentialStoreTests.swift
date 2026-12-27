@@ -524,6 +524,27 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         XCTAssertFalse(payload.contains("device-session-token"))
     }
 
+    func testAddingAnInstanceSavesItsPasswordInTheCurrentSyncScope() async throws {
+        for sync in [false, true] {
+            try await withFixture { fixture in
+                if sync { _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context) }
+                let added = PortOSInstance(baseURL: URL(string: "https://added.example:5555")!,
+                                           health: PortOSHealth(status: "ok", hostname: "added", name: "Added", authRequired: true))
+                try await fixture.app.saveFleetProfile(
+                    added, password: "added password", modelContext: fixture.context, inserting: true
+                )
+                await fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+
+                XCTAssertEqual(try fixture.credentials.password(for: added.localID), "added password")
+                XCTAssertNotNil(fixture.client.attributes(service: fixture.service, account: added.localID.uuidString, synchronizable: sync))
+                XCTAssertNil(fixture.client.attributes(service: fixture.service, account: added.localID.uuidString, synchronizable: !sync))
+                XCTAssertFalse(fixture.context.hasChanges)
+                XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<PortOSInstance>()), 2)
+                XCTAssertEqual(fixture.fleet.profiles.contains { $0.localID == added.localID }, sync)
+            }
+        }
+    }
+
     private func withFixture(_ run: (CredentialWorkflowFixture) async throws -> Void) async throws {
         let suite = "CredentialSyncWorkflowTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
