@@ -1,6 +1,6 @@
 # PortOS for iOS Privacy Policy
 
-Last updated: December 24, 2026
+Last updated: December 27, 2026
 
 PortOS for iOS (technical project name: PortDeck) is a companion for PortOS instances that you own and operate. ShadowPuppet, LLC does not operate a PortOS cloud service for this app and does not receive your app data.
 
@@ -10,6 +10,7 @@ PortOS for iOS (technical project name: PortDeck) is a companion for PortOS inst
 - PortOS passwords are stored in the Apple Keychain. If you explicitly enable iCloud sync, fleet profiles and passwords are stored as synchronizable Keychain items in your iCloud account.
 - Signing in to an instance creates a session token. Session tokens and Tailcat pairings stay in this device's Keychain and are never synchronized.
 - Text or links you save from the share sheet wait in this device's Keychain until you send or discard them. Drafts expire after 24 hours and are erased the next time PortOS checks for drafts.
+- An unsent Capture draft is kept in this device's Keychain, is never synchronized, and is deleted once it is sent or you clear it.
 - A POST practice result that could not be sent is kept on your device until it is sent, you discard it, or you remove its instance.
 - Responses from your instances are not written to an on-device web cache.
 - Brain entries, Daily Log entries, action parameters, and other content are sent only to the PortOS instance you select.

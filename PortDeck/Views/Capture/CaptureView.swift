@@ -60,11 +60,28 @@ struct CaptureView: View {
                 if phase == .background || (phase != .active && dictation.isRecording) {
                     dictation.stop()
                 }
+                if phase == .active { restoreDraft() }
+                if phase == .background { composer.saveDraft() }
             }
-            .onDisappear { dictation.stop() }
+            .onAppear { restoreDraft() }
+            // A hidden tab may not observe the scene entering the background.
+            .onDisappear {
+                dictation.stop()
+                composer.saveDraft()
+            }
             .task {
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
             }
+        }
+    }
+
+    private func restoreDraft() {
+        let persists = !appState.isOfflineDemo
+            && !ProcessInfo.processInfo.arguments.contains("-UseInMemoryStore")
+        // Brain is the default, so only Daily Log is applied; this also leaves a
+        // Daily Log reminder's destination in place.
+        if composer.restoreDraft(from: persists ? CaptureDraftStore() : nil) == .dailyLog {
+            appState.captureDestination = .dailyLog
         }
     }
 
