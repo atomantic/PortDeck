@@ -457,15 +457,17 @@ final class CredentialSyncWorkflowTests: XCTestCase {
                 switch request.url?.path {
                 case "/api/system/health":
                     .init(body: #"{"status":"ok","hostname":"open","name":"Open","authRequired":false}"#)
-                case "/api/instances": .init(body: #"{"self":null,"peers":[]}"#)
+                case "/api/instances/assignable": .init(body: #"{"instances":[]}"#)
                 default: .init(status: 400, body: #"{"error":"Authentication is not enabled","code":"AUTH_NOT_ENABLED"}"#)
                 }
             }
             let check = try XCTUnwrap(InstanceRefresh(instance))
-            _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials)
+            _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials) { api, baseURL, password in
+                try await FleetRefresh.accessCheck(api: api, baseURL: baseURL, password: password) { check.isCurrent }
+            }
 
             let requests = await transport.requests
-            XCTAssertEqual(requests.map { $0.url?.path }, ["/api/system/health", "/api/instances"])
+            XCTAssertEqual(requests.map { $0.url?.path }, ["/api/system/health", "/api/instances/assignable"])
             for request in requests {
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 XCTAssertNil(request.httpBody)
