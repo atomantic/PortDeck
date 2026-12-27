@@ -43,6 +43,8 @@ final class AppState {
     let postPracticeReminder: PostPracticeReminderSettings
     let credentials: any CredentialStore
     let isOfflineDemo: Bool
+    /// Demo and in-memory launches must not read or write drafts in the Keychain.
+    var persistsDrafts: Bool { !isOfflineDemo && !ProcessInfo.processInfo.arguments.contains("-UseInMemoryStore") }
     let tailcat: TailcatTunnelPool
     private(set) var iCloudSyncEnabled: Bool
     private(set) var fleetSyncError: String?

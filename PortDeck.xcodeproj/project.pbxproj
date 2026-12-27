@@ -20,8 +20,11 @@
 		12CC90CDB3AB578950258A48 /* BrainReviewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 651DB896690D7AE420C3CFA8 /* BrainReviewModel.swift */; };
 		13BB1A86E5F4D85512A2D592 /* FleetSyncCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 379A4627E3385FE1B3BDE3CB /* FleetSyncCoordinatorTests.swift */; };
 		146477203B1EA104610D25F9 /* MediaJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C9F5FF64BA32BA8A71C71C /* MediaJob.swift */; };
+		16945DB7EAC0EF07088A90C5 /* CaptureDraftStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09807E1D4A8DCB61BA51C952 /* CaptureDraftStoreTests.swift */; };
 		181CE44086795935F286D07A /* SharedCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381876F8EFEA947F1888D93D /* SharedCapture.swift */; };
 		194E28D3B05B25A731C58633 /* ActionResultDisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01B002FBB64F5EC7DA4E9A5F /* ActionResultDisplayTests.swift */; };
+		1A92CA1DE98E5CAA65EEA45C /* CaptureDraftStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A157A33395F72B6B1AEDEB38 /* CaptureDraftStore.swift */; };
+		1CF1CA4F136F6E3EC8A241FE /* FleetForegroundRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83443094552F4905D093DC9 /* FleetForegroundRefreshTests.swift */; };
 		1DF8130AADC9E5CC32B325B0 /* SharedDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE7D011BDCD32005F3C6C50E /* SharedDraft.swift */; };
 		2397E74C6B51CA70CFEFDE9D /* FleetInstanceRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 861B53204F64EE61105440BE /* FleetInstanceRemoval.swift */; };
 		23ECCCF79D4B9771F0BD01CE /* MediaJobsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF8B03CDA8C461A38FB0AA3 /* MediaJobsView.swift */; };
@@ -56,6 +59,8 @@
 		5D42FB703C307930516CF24A /* BrainDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A99439416D3EC7E3E4F894 /* BrainDemo.swift */; };
 		5DD74D8ED666F1C923B43BAB /* SharedDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE7D011BDCD32005F3C6C50E /* SharedDraft.swift */; };
 		62BBCA1D8D851F296A86C0B5 /* DemoDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F63D7F47072332EFA2378C /* DemoDataTests.swift */; };
+		654F4CA1C68D2AF24BFF8703 /* FleetForegroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EDE223907073F82ED83BC39 /* FleetForegroundRefresh.swift */; };
+		694359284AD7B0819A693210 /* FederationPanelStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0642B0FB34356C5113DD15D9 /* FederationPanelStateTests.swift */; };
 		6DF58BF4B91E3E6BD340A2FB /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 628B2E2D873340C6D0FA2834 /* AppState.swift */; };
 		6FADA363733182D1264E3117 /* DailyLogReminderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */; };
 		6FC871230852D6BC223D0623 /* BrainReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4D3D6453C90622B6455254 /* BrainReview.swift */; };
@@ -167,7 +172,10 @@
 		026532BA9E0C4BE182D063DA /* FleetModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetModelStore.swift; sourceTree = "<group>"; };
 		030713827E7F8758FE90A8B3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		03690F5A793D3A31C884C828 /* ActionArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionArgumentsTests.swift; sourceTree = "<group>"; };
+		0642B0FB34356C5113DD15D9 /* FederationPanelStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FederationPanelStateTests.swift; sourceTree = "<group>"; };
+		09807E1D4A8DCB61BA51C952 /* CaptureDraftStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureDraftStoreTests.swift; sourceTree = "<group>"; };
 		0993933524D975E5853A79C4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0EDE223907073F82ED83BC39 /* FleetForegroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetForegroundRefresh.swift; sourceTree = "<group>"; };
 		11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogReminderTests.swift; sourceTree = "<group>"; };
 		125A49A665389775ED75180E /* DictationControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationControllerTests.swift; sourceTree = "<group>"; };
 		177CB4AC72B7FA9388E699A6 /* TailcatTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailcatTransportTests.swift; sourceTree = "<group>"; };
@@ -240,9 +248,11 @@
 		986E5FC9C6C9F4FDAC4504B9 /* PortOSInstanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSInstanceTests.swift; sourceTree = "<group>"; };
 		9F38D676C40C6EF4917EEDC4 /* OperatorDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorDemo.swift; sourceTree = "<group>"; };
 		9FDAB0A6119E7E7638D040A3 /* KeychainCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialStore.swift; sourceTree = "<group>"; };
+		A157A33395F72B6B1AEDEB38 /* CaptureDraftStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureDraftStore.swift; sourceTree = "<group>"; };
 		A192E50ECA6042151781248D /* PortDeckShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PortDeckShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3C3FA6DDFCF9729EC16EE26 /* DailyLogHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogHistoryView.swift; sourceTree = "<group>"; };
 		A6A3090AE0C4E1E1A0F60180 /* PortOSAPIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSAPIModels.swift; sourceTree = "<group>"; };
+		A83443094552F4905D093DC9 /* FleetForegroundRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetForegroundRefreshTests.swift; sourceTree = "<group>"; };
 		AAB2202ADED69807E84CA8DE /* MediaJobMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaJobMonitor.swift; sourceTree = "<group>"; };
 		AB0B0BFE399D8609A65019DE /* OperatorSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorSessionStore.swift; sourceTree = "<group>"; };
 		B2FDD2C92374F8B702D2A168 /* ActiveInstancePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveInstancePicker.swift; sourceTree = "<group>"; };
@@ -412,11 +422,14 @@
 				03690F5A793D3A31C884C828 /* ActionArgumentsTests.swift */,
 				01B002FBB64F5EC7DA4E9A5F /* ActionResultDisplayTests.swift */,
 				257B4C2EDB0AE72621B30F07 /* CaptureComposerModelTests.swift */,
+				09807E1D4A8DCB61BA51C952 /* CaptureDraftStoreTests.swift */,
 				F6B13D4C6C103D6DC27C2C42 /* CaptureReviewTests.swift */,
 				11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */,
 				68F63D7F47072332EFA2378C /* DemoDataTests.swift */,
 				125A49A665389775ED75180E /* DictationControllerTests.swift */,
+				0642B0FB34356C5113DD15D9 /* FederationPanelStateTests.swift */,
 				FF05DD6C7D85405E951623CF /* FederationPeerSetupTests.swift */,
+				A83443094552F4905D093DC9 /* FleetForegroundRefreshTests.swift */,
 				73751CAAA98EB04FCD634273 /* FleetModelStoreTests.swift */,
 				4F651D909E74B6CD32AAD87E /* FleetRefreshTests.swift */,
 				C85C3E0C018CA085C75D3AF1 /* FleetRemovalTests.swift */,
@@ -538,12 +551,14 @@
 				76A99439416D3EC7E3E4F894 /* BrainDemo.swift */,
 				651DB896690D7AE420C3CFA8 /* BrainReviewModel.swift */,
 				2E7D33609EF87313EC8F6E2C /* CaptureComposerModel.swift */,
+				A157A33395F72B6B1AEDEB38 /* CaptureDraftStore.swift */,
 				E5BC679082B3D7AA56827FB9 /* ComposerSubmissionOwnership.swift */,
 				01CDC81670BE1B870D32477A /* DailyLogHistoryModel.swift */,
 				57D2CFE90554D9616B0796AB /* DailyLogReminderScheduler.swift */,
 				6B351C0DF26B662D65EFFBB8 /* DemoData.swift */,
 				34429E825AA3AE3B5901EC9B /* DictationController.swift */,
 				9410367BF2C204F41E964EF7 /* FederationPeerSetup.swift */,
+				0EDE223907073F82ED83BC39 /* FleetForegroundRefresh.swift */,
 				861B53204F64EE61105440BE /* FleetInstanceRemoval.swift */,
 				026532BA9E0C4BE182D063DA /* FleetModelStore.swift */,
 				D9DC74BF3856D9532DA45898 /* FleetRefresh.swift */,
@@ -735,11 +750,14 @@
 				C284DBE197D76509603799DB /* ActionArgumentsTests.swift in Sources */,
 				194E28D3B05B25A731C58633 /* ActionResultDisplayTests.swift in Sources */,
 				0BCB134D03DB14C14F995E67 /* CaptureComposerModelTests.swift in Sources */,
+				16945DB7EAC0EF07088A90C5 /* CaptureDraftStoreTests.swift in Sources */,
 				FCCF9B2D37A34356A7823F46 /* CaptureReviewTests.swift in Sources */,
 				6FADA363733182D1264E3117 /* DailyLogReminderTests.swift in Sources */,
 				62BBCA1D8D851F296A86C0B5 /* DemoDataTests.swift in Sources */,
 				99C86BD13910D7DD7A7B4D0E /* DictationControllerTests.swift in Sources */,
+				694359284AD7B0819A693210 /* FederationPanelStateTests.swift in Sources */,
 				0B8500EA9129F123D4393376 /* FederationPeerSetupTests.swift in Sources */,
+				1CF1CA4F136F6E3EC8A241FE /* FleetForegroundRefreshTests.swift in Sources */,
 				449C28E0BE65991762D4B6B1 /* FleetModelStoreTests.swift in Sources */,
 				70560B99EB2F5825873ECD3B /* FleetRefreshTests.swift in Sources */,
 				F796A5D1995E2BBD4EBE2AA8 /* FleetRemovalTests.swift in Sources */,
@@ -785,6 +803,7 @@
 				12CC90CDB3AB578950258A48 /* BrainReviewModel.swift in Sources */,
 				E75437979F801B0B935B5B45 /* BrainReviewView.swift in Sources */,
 				B2551BED40476718D0708866 /* CaptureComposerModel.swift in Sources */,
+				1A92CA1DE98E5CAA65EEA45C /* CaptureDraftStore.swift in Sources */,
 				AC0A78998942D181BC71AFC4 /* CaptureView.swift in Sources */,
 				F781BAE78FB31434158E2C07 /* Color+Brand.swift in Sources */,
 				34C4DCC1526ACAC08DE7B295 /* ComposerSubmissionOwnership.swift in Sources */,
@@ -795,6 +814,7 @@
 				E22BEA5680C61A40EC53F28C /* DictationController.swift in Sources */,
 				34190D2952D3B64C0DC60440 /* EditInstanceView.swift in Sources */,
 				E904F131DD786CD21FEA2D13 /* FederationPeerSetup.swift in Sources */,
+				654F4CA1C68D2AF24BFF8703 /* FleetForegroundRefresh.swift in Sources */,
 				2397E74C6B51CA70CFEFDE9D /* FleetInstanceRemoval.swift in Sources */,
 				9AD4280E63D6DA23AFA2C6E3 /* FleetModelStore.swift in Sources */,
 				7DD84D705EDB89F50C9EB50D /* FleetRefresh.swift in Sources */,

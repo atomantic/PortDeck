@@ -25,7 +25,7 @@ The server remains authoritative for federation, action definitions, Brain data,
 | Brain Review | Resolve Brain inbox items that need review | `/api/brain/inbox*` |
 | Daily Log History | Browse dated journal entries and append to an existing day | `/api/brain/daily-log*` |
 | Share to Brain | Stage a shared link or text as a protected draft, then send it on confirmation | Keychain draft from the Share extension + `/api/brain/capture` from the app |
-| Tasks | Queue a user task on one profile, optionally pinned to one assignable federated runner | `/api/instances/assignable` + `/api/cos/tasks` |
+| Tasks | Queue a user task on one profile, optionally pinned to one assignable federated runner | `/api/instances/assignable` + `/api/cos/tasks` (list: `/api/cos/tasks/user`, older finished tasks: `view=completed`) |
 | Actions | Render and invoke the current palette-safe server capability set | `/api/palette/manifest` |
 | Settings | Control optional iCloud sync and explain transport, privacy, and project identity | Local preference + iCloud Keychain |
 
@@ -47,7 +47,7 @@ see [TAILCAT.md](TAILCAT.md) for what each server version supports.
 3. Present the server's stable identity, display name, version, scheme, and auth requirement.
 4. When required, collect the single PortOS password and validate it with `POST /api/auth/login`. For passwordless profiles verify access with `GET /api/instances`.
 5. Save the connection profile in SwiftData and the password under the profile's local UUID in Keychain.
-6. Refresh health whenever Fleet opens or the user pulls to refresh; treat a gated `401` as authoritative even if an older health response omitted `authRequired`.
+6. Refresh health whenever Fleet opens, when the app returns from background while Fleet is shown (or the next time Fleet is selected; `inactive` such as Control Center does not count), or when the user pulls to refresh; on either return path, apply iCloud fleet sync before checking servers; treat a gated `401` as authoritative even if an older health response omitted `authRequired`.
 
 When iCloud sync is enabled, PortDeck writes each direct profile and its password as separate synchronizable Keychain items. Deleted profiles leave a timestamped deletion record holding only the profile ID and dates. SwiftData remains the device-local working set. Disabling sync copies available passwords back into device-only Keychain items and stops profile synchronization; it does not erase the user's other iCloud Keychain copies. Removing a password while sync is off makes this device ignore the retained iCloud copy, so an edited endpoint never receives it; rejoining sync carries that removal along with the winning profile.
 

@@ -200,34 +200,12 @@ struct TasksView: View {
                 if history.route == route {
                     if let error = history.error {
                         InlineMessage(text: error, kind: .error)
-                    } else if history.tasks.isEmpty && !history.isLoading {
+                    } else if history.openTasks.isEmpty && history.finishedTasks.isEmpty && !history.isLoading {
                         Text("No user tasks on this instance.").foregroundStyle(.secondary)
                     }
 
-                    ForEach(history.tasks) { task in
-                        Divider()
-                        Button {
-                            selectedTask = QueueTaskReference(route: route, taskID: task.id)
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(task.description ?? task.id)
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(2)
-                                    Text(task.displayStatus)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("recentTask.\(task.id)")
-                    }
+                    taskGroup("Open", tasks: history.openTasks, route: route)
+                    taskGroup("Finished", tasks: history.finishedTasks, route: route)
 
                     if history.canLoadMore {
                         Button("Load more tasks") {
@@ -238,6 +216,40 @@ struct TasksView: View {
                         .disabled(history.isLoading)
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func taskGroup(_ title: String, tasks: [TaskListRow], route: PortOSInstance.Route) -> some View {
+        if !tasks.isEmpty {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(tasks) { task in
+                Divider()
+                Button {
+                    selectedTask = QueueTaskReference(route: route, taskID: task.id)
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(task.description ?? task.id)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(2)
+                            Text(task.displayStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("recentTask.\(task.id)")
             }
         }
     }

@@ -390,7 +390,7 @@ final class CaptureComposerModelTests: XCTestCase {
     }
 }
 
-private struct CaptureCredentials: CredentialStore {
+struct CaptureCredentials: CredentialStore {
     var fails = false
     var expectedProfileID: UUID?
     func password(for instanceID: UUID) throws -> String? {

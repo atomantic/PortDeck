@@ -10,6 +10,8 @@ final class DictationController {
         let spoken: String?
         let isFinal: Bool
         let errorDescription: String?
+        /// True when the recognizer marks the end of a spoken phrase (speech metadata present).
+        var endsUtterance = false
     }
 
     struct ActiveCapture: Sendable {
@@ -115,7 +117,8 @@ final class DictationController {
                             let event = RecognitionEvent(
                                 spoken: result?.bestTranscription.formattedString,
                                 isFinal: result?.isFinal ?? false,
-                                errorDescription: error?.localizedDescription
+                                errorDescription: error?.localizedDescription,
+                                endsUtterance: result?.speechRecognitionMetadata != nil
                             )
                             MainActor.assumeIsolated { onEvent(event) }
                         }
@@ -166,6 +169,11 @@ final class DictationController {
     @ObservationIgnored private var activeCapture: ActiveCapture?
     @ObservationIgnored var onWaitingForSceneActive: (@MainActor () -> Void)?
     private var initialText = ""
+    /// Phrases the recognizer finished and then stopped returning, joined in order.
+    private var finishedPhrases = ""
+    /// Latest text for the phrase in progress (or the last phrase, if it has ended).
+    private var currentPhrase = ""
+    private var currentPhraseEnded = false
     private var sessionID: UUID?
     @ObservationIgnored private var isSceneActive = true
     var isStarting: Bool { sessionID != nil && !isRecording }
@@ -201,6 +209,9 @@ final class DictationController {
         defer { if sessionID == id && !isRecording { sessionID = nil } }
         errorMessage = nil
         transcript = nil
+        finishedPhrases = ""
+        currentPhrase = ""
+        currentPhraseEnded = false
         self.initialText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let speechAllowed = await backend.requestSpeechAuthorization()
@@ -269,13 +280,38 @@ final class DictationController {
     private func handleRecognitionEvent(_ event: RecognitionEvent, sessionID id: UUID) {
         guard sessionID == id else { return }
         if let spoken = event.spoken {
-            transcript = initialText.isEmpty ? spoken : "\(initialText) \(spoken)"
+            applyRecognizedText(spoken, endsUtterance: event.endsUtterance)
+            transcript = composedTranscript()
             if event.isFinal { stop() }
         }
         if let errorDescription = event.errorDescription, isRecording {
             errorMessage = errorDescription
             stop()
         }
+    }
+
+    private func words(_ phrase: String) -> [Substring] {
+        phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation && $0 != "'" && $0 != "’" }
+    }
+
+    /// Some recognizer restarts (reported on iOS 18) return only the words after a pause.
+    /// If the previous phrase ended and the new result does not extend it, keep that phrase.
+    /// Otherwise the result is the full text so far (or a correction) and replaces the phrase.
+    private func applyRecognizedText(_ spoken: String, endsUtterance: Bool) {
+        // Compare words: a full transcript may revise punctuation or capitalization.
+        if currentPhraseEnded, !words(spoken).starts(with: words(currentPhrase)) {
+            finishedPhrases = joinNonEmpty(finishedPhrases, currentPhrase)
+        }
+        currentPhrase = spoken
+        currentPhraseEnded = endsUtterance
+    }
+
+    private func composedTranscript() -> String {
+        joinNonEmpty(initialText, finishedPhrases, currentPhrase)
+    }
+
+    private func joinNonEmpty(_ parts: String...) -> String {
+        parts.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private func stopIfCurrentSession(_ id: UUID) {
