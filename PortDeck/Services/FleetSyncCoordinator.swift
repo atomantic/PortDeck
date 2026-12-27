@@ -56,6 +56,8 @@ struct FleetSyncCoordinator {
             try await worker.updateCredentials(plan)
             localByID = try validatedRows()
         }
+        // Persist existing edits first so rollback below only undoes this sync.
+        try modelContext.save()
         var imported = 0
         var updated = 0
         var deleted = 0
@@ -84,7 +86,11 @@ struct FleetSyncCoordinator {
             }
         }
 
-        try modelContext.save()
+        do { try modelContext.save() }
+        catch {
+            modelContext.rollback()
+            throw error
+        }
         // Only now is it safe to drop the replaced rows' secrets.
         await worker.discardSecrets(of: plan.replacements)
         if !replacedBy.isEmpty { await didReplace(replacedBy) }

@@ -136,7 +136,10 @@ final class PostPracticeReminderSettings {
               let new = replacements[current.destination.profileID] else { return }
         try? save(Configuration(destination: new, minutes: current.minutes))
         // An update in flight schedules the final destination itself.
-        if !isUpdating { try? await scheduler?.schedule(destination: new, minutes: current.minutes) }
+        guard !isUpdating else { return }
+        try? await scheduler?.schedule(destination: new, minutes: current.minutes)
+        // Removed while scheduling: do not leave the notification behind.
+        if configuration == nil { scheduler?.remove() }
     }
 
     func remove(for profileID: UUID) {
