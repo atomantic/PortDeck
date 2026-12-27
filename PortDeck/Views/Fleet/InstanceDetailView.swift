@@ -206,16 +206,24 @@ struct InstanceDetailView: View {
                     Label("Federation", systemImage: "point.3.connected.trianglepath.dotted")
                         .font(.headline)
                     Spacer()
-                    Text("\(topology?.peers.count ?? 0) peers")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let topology {
+                        Text("\(topology.peers.count) peers")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Button { showingAddPeer = true } label: { Image(systemName: "plus.circle.fill") }
                         .accessibilityLabel("Add federation peer")
                 }
-                if isRefreshing && topology == nil {
+                switch FederationPanelState(topology: topology, isRefreshing: isRefreshing) {
+                case .loading:
                     HStack { Spacer(); ProgressView(); Spacer() }
                         .padding(.vertical, 18)
-                } else if let peers = topology?.peers, !peers.isEmpty {
+                case .unavailable:
+                    Text("Peers could not be loaded. Refresh to try again.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                case .peers(let peers):
                     ForEach(peers) { peer in
                         Divider()
                         PeerRow(
@@ -229,7 +237,7 @@ struct InstanceDetailView: View {
                             onRemove: { peerToRemove = peer }
                         )
                     }
-                } else {
+                case .empty:
                     Text("No federation peers are configured on this PortOS instance.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -498,6 +506,23 @@ struct InstanceDetailView: View {
             removalError = "Unable to remove instance: \(error.localizedDescription) Try again."
             removalFailureCount += 1
         }
+    }
+}
+
+/// What the Federation panel shows. A missing topology means the list was never loaded, which is
+/// not the same as a loaded instance with no peers.
+enum FederationPanelState: Equatable {
+    case loading
+    case unavailable
+    case empty
+    case peers([FederationPeer])
+
+    init(topology: PortOSTopology?, isRefreshing: Bool) {
+        guard let topology else {
+            self = isRefreshing ? .loading : .unavailable
+            return
+        }
+        self = topology.peers.isEmpty ? .empty : .peers(topology.peers)
     }
 }
 
