@@ -189,11 +189,11 @@ struct FleetView: View {
             return
         }
         isRefreshing = true
-        refreshError = nil
         defer { isRefreshing = false }
 
         repeat {
             refreshAgain = false
+            refreshError = nil
             await fleetRefresh.run(instances, api: appState.api, credentials: appState.credentials)
             do { try modelContext.save() }
             catch { refreshError = "Fleet status could not be saved: \(error.localizedDescription)" }
