@@ -5,46 +5,68 @@ import XCTest
 final class FleetForegroundRefreshTests: XCTestCase {
     func testReturningFromBackgroundOnFleetRefreshesOnce() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.scenePhaseChanged(to: .background, isFleetSelected: true))
-        XCTAssertTrue(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
-        XCTAssertFalse(policy.refreshPendingForFleet)
+        policy.scenePhaseChanged(to: .background)
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertTrue(policy.takeRefreshIfFleetSelected(true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
     }
 
     func testInactiveControlCenterDoesNotRefresh() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.scenePhaseChanged(to: .inactive, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .inactive, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
+        policy.scenePhaseChanged(to: .inactive)
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
+        policy.scenePhaseChanged(to: .inactive)
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
     }
 
     func testInactiveBetweenBackgroundAndActiveStillRefreshes() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.scenePhaseChanged(to: .background, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .inactive, isFleetSelected: true))
-        XCTAssertTrue(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
+        policy.scenePhaseChanged(to: .background)
+        policy.scenePhaseChanged(to: .inactive)
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertTrue(policy.takeRefreshIfFleetSelected(true))
     }
 
     func testLaunchActiveDoesNotRefresh() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: true))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: false))
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(false))
     }
 
     func testReturningOnAnotherTabDefersUntilFleetIsSelected() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.scenePhaseChanged(to: .background, isFleetSelected: false))
-        XCTAssertFalse(policy.scenePhaseChanged(to: .active, isFleetSelected: false))
-        XCTAssertTrue(policy.refreshPendingForFleet)
+        policy.scenePhaseChanged(to: .background)
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(false))
+        XCTAssertTrue(policy.refreshPending)
+        XCTAssertTrue(policy.takeRefreshIfFleetSelected(true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
+    }
 
-        XCTAssertFalse(policy.fleetSelectionChanged(isFleetSelected: false))
-        XCTAssertTrue(policy.fleetSelectionChanged(isFleetSelected: true))
-        XCTAssertFalse(policy.fleetSelectionChanged(isFleetSelected: true))
+    func testActivationBeforeSelectionInSameUpdateRefreshesOnce() {
+        var policy = FleetForegroundRefresh()
+        policy.scenePhaseChanged(to: .background)
+        policy.scenePhaseChanged(to: .active)
+        // Scene-phase callback runs first, then the tab-selection callback.
+        XCTAssertTrue(policy.takeRefreshIfFleetSelected(true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
+    }
+
+    func testSelectionBeforeActivationInSameUpdateRefreshesOnce() {
+        var policy = FleetForegroundRefresh()
+        policy.scenePhaseChanged(to: .background)
+        // Tab-selection callback runs before the activation callback.
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
+        policy.scenePhaseChanged(to: .active)
+        XCTAssertTrue(policy.takeRefreshIfFleetSelected(true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
     }
 
     func testSelectingFleetWithoutPendingReturnDoesNotRefresh() {
         var policy = FleetForegroundRefresh()
-        XCTAssertFalse(policy.fleetSelectionChanged(isFleetSelected: true))
+        XCTAssertFalse(policy.takeRefreshIfFleetSelected(true))
     }
 }

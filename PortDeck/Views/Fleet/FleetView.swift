@@ -13,6 +13,7 @@ struct FleetView: View {
     @State private var isRefreshing = false
     @State private var refreshError: String?
     @State private var foregroundRefresh = FleetForegroundRefresh()
+    @State private var refreshAgain = false
 
     private var orderedInstances: [PortOSInstance] {
         instances.sorted {
@@ -102,14 +103,11 @@ struct FleetView: View {
                 if !instances.isEmpty { await refreshAll() }
             }
             .onChange(of: scenePhase) { _, phase in
-                if foregroundRefresh.scenePhaseChanged(to: phase, isFleetSelected: appState.selectedTab == .fleet) {
-                    Task { await refreshAfterForeground() }
-                }
+                foregroundRefresh.scenePhaseChanged(to: phase)
+                requestForegroundRefreshIfNeeded()
             }
-            .onChange(of: appState.selectedTab) { _, tab in
-                if foregroundRefresh.fleetSelectionChanged(isFleetSelected: tab == .fleet) {
-                    Task { await refreshAfterForeground() }
-                }
+            .onChange(of: appState.selectedTab) { _, _ in
+                requestForegroundRefreshIfNeeded()
             }
         }
     }
@@ -169,6 +167,11 @@ struct FleetView: View {
         }
     }
 
+    private func requestForegroundRefreshIfNeeded() {
+        guard foregroundRefresh.takeRefreshIfFleetSelected(appState.selectedTab == .fleet) else { return }
+        Task { await refreshAfterForeground() }
+    }
+
     /// Apply iCloud-delivered profile changes before checking servers, so a
     /// refresh never saves a stale copy of a profile over a newer one.
     @MainActor
@@ -177,16 +180,24 @@ struct FleetView: View {
         if !instances.isEmpty { await refreshAll() }
     }
 
+    /// A request made while a check is running is queued and runs once more,
+    /// so profiles synced during that check are still checked.
     @MainActor
     private func refreshAll() async {
-        guard !isRefreshing else { return }
+        guard !isRefreshing else {
+            refreshAgain = true
+            return
+        }
         isRefreshing = true
         refreshError = nil
         defer { isRefreshing = false }
 
-        await fleetRefresh.run(instances, api: appState.api, credentials: appState.credentials)
-        do { try modelContext.save() }
-        catch { refreshError = "Fleet status could not be saved: \(error.localizedDescription)" }
+        repeat {
+            refreshAgain = false
+            await fleetRefresh.run(instances, api: appState.api, credentials: appState.credentials)
+            do { try modelContext.save() }
+            catch { refreshError = "Fleet status could not be saved: \(error.localizedDescription)" }
+        } while refreshAgain
     }
 }
 
