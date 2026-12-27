@@ -244,9 +244,12 @@ final class AppState {
                 fleetSyncTask = nil
             }
             do {
-                let result = try await fleetSyncCoordinator.synchronize(modelContext: modelContext, optingIn: enabling) {
-                    fleetSyncCommitting = true
-                }
+                let result = try await fleetSyncCoordinator.synchronize(
+                    modelContext: modelContext, optingIn: enabling,
+                    unsentResultIDs: { Set(postPracticeRuns.pending.keys) },
+                    willCommit: { fleetSyncCommitting = true },
+                    didReplace: { await follow($0) }
+                )
                 try reconcileSelectedInstance(modelContext: modelContext)
                 fleetSyncError = nil
                 return result
@@ -346,6 +349,16 @@ final class AppState {
             throw error
         }
         secureRemoval.revokeAfterPersistence(baseURL: sessionURL, token: revokedSession, api: api)
+    }
+
+    /// Keeps the selection and reminder on a server whose local profile sync replaced.
+    private func follow(_ replacements: [UUID: PortOSInstance]) async {
+        if let selectedInstanceID, let replacement = replacements[selectedInstanceID] {
+            select(replacement)
+        }
+        await postPracticeReminder.move(replacements.mapValues {
+            PostPracticeReminderDestination(profileID: $0.localID, profileName: $0.displayName)
+        })
     }
 
     private func reconcileSelectedInstance(modelContext: ModelContext) throws {

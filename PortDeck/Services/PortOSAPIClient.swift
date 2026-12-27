@@ -219,13 +219,19 @@ struct PortOSAPIClient: Sendable {
 
     private let transport: any HTTPTransport
     let sessions: OperatorSessionStore
+    private let writes: BackgroundWrites
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
     /// The default session store is memory-only; the app passes `.deviceKeychain()`.
-    init(transport: any HTTPTransport = TailcatRoutingTransport(), sessions: OperatorSessionStore = OperatorSessionStore()) {
+    init(
+        transport: any HTTPTransport = TailcatRoutingTransport(),
+        sessions: OperatorSessionStore = OperatorSessionStore(),
+        writes: BackgroundWrites = .shared
+    ) {
         self.transport = transport
         self.sessions = sessions
+        self.writes = writes
     }
 
     /// Validates `password` by opening a new operator session, which then serves
@@ -512,6 +518,32 @@ struct PortOSAPIClient: Sendable {
         timeout: TimeInterval = PortOSAPIClient.defaultTimeout
     ) async throws -> Response {
         let url = try makeURL(baseURL: baseURL, path: path, queryItems: queryItems)
+        // A read can be repeated safely. Anything else keeps running after the app
+        // leaves the foreground, including a sign-in and the retry after it.
+        guard method != "GET" else {
+            return try await authorizedRequest(baseURL: baseURL, url: url, method: method, password: password, body: body)
+        }
+        await writes.begin()
+        let result: Result<Response, any Error>
+        do {
+            result = .success(try await authorizedRequest(
+                baseURL: baseURL, url: url, method: method, password: password, body: body
+            ))
+        } catch {
+            result = .failure(error)
+        }
+        await writes.end()
+        return try result.get()
+    }
+
+    /// Sends one request, signing in first when the profile needs a session.
+    private func authorizedRequest<Response: Decodable>(
+        baseURL: URL,
+        url: URL,
+        method: String,
+        password: String?,
+        body: Data?
+    ) async throws -> Response {
         guard let password, !password.isEmpty else {
             let request = makeRequest(url: url, method: method, body: body, token: nil, timeout: timeout)
             return try decode(try await send(request, passwordFree: true))

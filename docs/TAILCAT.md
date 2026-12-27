@@ -18,10 +18,21 @@ viewer on them. Direct viewers do not need that flag.
 This is app-scoped connectivity. It does not install an iOS VPN profile, change
 system routes, provide an exit node, or connect unrelated applications. The Go
 runtime follows the app's lifecycle; tunnels close in the background and reopen
-lazily when a foreground request needs them. A Tailcat remote-desktop viewer closes
-on backgrounding and can be opened again for a new session. A tunnel ending a
-removed profile's operator session is the exception: it stays open for that one
-bounded logout request and then closes.
+lazily when a foreground request needs them.
+
+Requests that change data (every API request other than GET, sent through
+`PortOSAPIClient.request`) hold an iOS background task while they run, for direct
+and Tailcat profiles alike. When the app enters the background, tunnels stay open
+until none of those requests is running or iOS says background time has run out,
+then close. With none running, they close at once. Returning to the app before
+then keeps them open. iOS decides how much time it grants, so a request that
+outlasts it can still be interrupted. Reads are not protected, because they can be
+repeated safely.
+
+A Tailcat remote-desktop viewer closes on backgrounding, even while such a request
+is running, and can be opened again for a new session. A tunnel ending a removed
+profile's operator session is left open for that one bounded logout request and
+then closes.
 
 ## Pair an instance
 

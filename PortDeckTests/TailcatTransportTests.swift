@@ -307,6 +307,36 @@ final class TailcatTransportTests: XCTestCase {
         await pool.discardDraft(for: id)
     }
 
+    @MainActor
+    func testBackgroundingClosesTheTunnelOnlyAfterTheSendFinishes() async throws {
+        let (pool, _, tunnel) = makePool()
+        let id = UUID()
+        _ = try await pool.stage(testConnection, for: id)
+        let started = expectation(description: "send in flight")
+        let closed = expectation(description: "tunnels closed")
+        let (reply, sendReply) = AsyncStream.makeStream(of: Void.self)
+        let direct = HeldTransport(started: { started.fulfill() }, reply: reply)
+        let writes = BackgroundWrites { _ in {} }
+        let client = PortOSAPIClient(transport: TailcatRoutingTransport(pool: pool, direct: direct), writes: writes)
+        let send = Task {
+            let _: JSONValue = try await client.request(
+                baseURL: TailcatEndpoint.make(profileID: id), path: "/api/unit", method: "POST"
+            )
+        }
+        await fulfillment(of: [started], timeout: 1)
+
+        writes.runWhenIdle {
+            await pool.disconnectAll()
+            closed.fulfill()
+        }
+        XCTAssertEqual(tunnel.closeCount, 0)
+        sendReply.yield()
+
+        try await send.value
+        await fulfillment(of: [closed], timeout: 1)
+        XCTAssertEqual(tunnel.closeCount, 1)
+    }
+
     func testDirectProfilesKeepTheirOriginalTransport() async throws {
         let direct = TailcatTestHTTPTransport()
         let transport = TailcatRoutingTransport(pool: makePool().pool, direct: direct)
@@ -540,6 +570,18 @@ private final class TailcatTestHTTPTransport: HTTPTransport, @unchecked Sendable
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         lock.withLock { self.request = request }
         return (Data(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// Holds its response until `reply` yields.
+private struct HeldTransport: HTTPTransport {
+    let started: @Sendable () -> Void
+    let reply: AsyncStream<Void>
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        started()
+        for await _ in reply { break }
+        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
     }
 }
 

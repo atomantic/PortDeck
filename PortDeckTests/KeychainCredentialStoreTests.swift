@@ -457,15 +457,17 @@ final class CredentialSyncWorkflowTests: XCTestCase {
                 switch request.url?.path {
                 case "/api/system/health":
                     .init(body: #"{"status":"ok","hostname":"open","name":"Open","authRequired":false}"#)
-                case "/api/instances": .init(body: #"{"self":null,"peers":[]}"#)
+                case "/api/instances/assignable": .init(body: #"{"instances":[]}"#)
                 default: .init(status: 400, body: #"{"error":"Authentication is not enabled","code":"AUTH_NOT_ENABLED"}"#)
                 }
             }
             let check = try XCTUnwrap(InstanceRefresh(instance))
-            _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials)
+            _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials) { api, baseURL, password in
+                try await FleetRefresh.accessCheck(api: api, baseURL: baseURL, password: password) { check.isCurrent }
+            }
 
             let requests = await transport.requests
-            XCTAssertEqual(requests.map { $0.url?.path }, ["/api/system/health", "/api/instances"])
+            XCTAssertEqual(requests.map { $0.url?.path }, ["/api/system/health", "/api/instances/assignable"])
             for request in requests {
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 XCTAssertNil(request.httpBody)
@@ -522,6 +524,27 @@ final class CredentialSyncWorkflowTests: XCTestCase {
         XCTAssertEqual(fixture.fleet.profiles.map(\.localID), [fixture.id])
         let payload = String(decoding: try JSONEncoder().encode(fixture.fleet.profiles), as: UTF8.self)
         XCTAssertFalse(payload.contains("device-session-token"))
+    }
+
+    func testAddingAnInstanceSavesItsPasswordInTheCurrentSyncScope() async throws {
+        for sync in [false, true] {
+            try await withFixture { fixture in
+                if sync { _ = try await fixture.app.setICloudSyncEnabled(true, modelContext: fixture.context) }
+                let added = PortOSInstance(baseURL: URL(string: "https://added.example:5555")!,
+                                           health: PortOSHealth(status: "ok", hostname: "added", name: "Added", authRequired: true))
+                try await fixture.app.saveFleetProfile(
+                    added, password: "added password", modelContext: fixture.context, inserting: true
+                )
+                await fixture.app.syncFleetIfEnabled(modelContext: fixture.context)
+
+                XCTAssertEqual(try fixture.credentials.password(for: added.localID), "added password")
+                XCTAssertNotNil(fixture.client.attributes(service: fixture.service, account: added.localID.uuidString, synchronizable: sync))
+                XCTAssertNil(fixture.client.attributes(service: fixture.service, account: added.localID.uuidString, synchronizable: !sync))
+                XCTAssertFalse(fixture.context.hasChanges)
+                XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<PortOSInstance>()), 2)
+                XCTAssertEqual(fixture.fleet.profiles.contains { $0.localID == added.localID }, sync)
+            }
+        }
     }
 
     private func withFixture(_ run: (CredentialWorkflowFixture) async throws -> Void) async throws {
