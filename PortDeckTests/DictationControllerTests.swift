@@ -160,39 +160,6 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
-    func testSynchronousFinalRecognitionEventDuringStartStopsCaptureAndReleasesAudio() async {
-        let center = TrackingNotificationCenter()
-        let harness = CaptureHarness()
-        harness.onStart = { onEvent in
-            onEvent(DictationController.RecognitionEvent(spoken: "done", isFinal: true, errorDescription: nil))
-        }
-        let controller = DictationController(notificationCenter: center, backend: harness.backend)
-
-        await controller.start(initialText: "Prefix")
-
-        XCTAssertFalse(controller.isRecording)
-        XCTAssertFalse(controller.isStarting)
-        XCTAssertEqual(controller.transcript, "Prefix done")
-        XCTAssertEqual(harness.stopCount, 1)
-        XCTAssertEqual(center.activeObserverCount, 0)
-    }
-
-    func testSynchronousErrorEventDuringStartSetsErrorAndReleasesAudio() async {
-        let center = TrackingNotificationCenter()
-        let harness = CaptureHarness()
-        harness.onStart = { onEvent in
-            onEvent(DictationController.RecognitionEvent(spoken: nil, isFinal: false, errorDescription: "boom"))
-        }
-        let controller = DictationController(notificationCenter: center, backend: harness.backend)
-
-        await controller.start(initialText: "")
-
-        XCTAssertFalse(controller.isRecording)
-        XCTAssertEqual(controller.errorMessage, "boom")
-        XCTAssertEqual(harness.stopCount, 1)
-        XCTAssertEqual(center.activeObserverCount, 0)
-    }
-
     func testSynchronousInterruptionDuringStartStopsReturnedCaptureImmediately() async {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
@@ -233,103 +200,31 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(center.activeObserverCount, 0)
     }
 
-    func testBackgroundThreadInterruptionFollowedByStartErrorDoesNotPublishErrorMessage() async {
+    func testFinalRecognitionResultAfterStartStopsCaptureAndKeepsText() async {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
-        harness.onStart = { _ in
-            postOffMain {
-                center.post(
-                    name: AVAudioSession.interruptionNotification,
-                    object: AVAudioSession.sharedInstance(),
-                    userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
-                )
-            }
-            throw NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "start failed"])
-        }
         let controller = DictationController(notificationCenter: center, backend: harness.backend)
 
-        await controller.start(initialText: "")
+        await controller.start(initialText: "Prefix")
+        XCTAssertTrue(controller.isRecording)
+
+        harness.emit(spoken: "done", isFinal: true)
 
         XCTAssertFalse(controller.isRecording)
+        XCTAssertFalse(controller.isStarting)
+        XCTAssertEqual(controller.transcript, "Prefix done")
         XCTAssertNil(controller.errorMessage)
-        XCTAssertEqual(center.activeObserverCount, 0)
-    }
-
-    func testRecognitionEventAfterOffMainInterruptionBeforeQueuedStopIsIgnored() async {
-        let center = TrackingNotificationCenter()
-        let harness = CaptureHarness()
-        let controller = DictationController(notificationCenter: center, backend: harness.backend)
-
-        await controller.start(initialText: "")
-        let stopped = expectation(description: "Queued stop runs on main actor after off-main interruption")
-        center.onObserversDrained = { stopped.fulfill() }
-
-        postOffMain {
-            center.post(
-                name: AVAudioSession.interruptionNotification,
-                object: AVAudioSession.sharedInstance(),
-                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
-            )
-        }
-
-        // Main thread has not yielded yet, so the queued main-actor stop has not executed.
-        harness.emit(spoken: "ignored after interruption", errorDescription: "ignored error")
-        XCTAssertNil(controller.transcript)
-        XCTAssertNil(controller.errorMessage)
-
-        await fulfillment(of: [stopped], timeout: 2.0)
-
-        XCTAssertFalse(controller.isRecording)
-        XCTAssertEqual(harness.stopCount, 1)
-        XCTAssertEqual(center.activeObserverCount, 0)
-        XCTAssertNil(controller.transcript)
-        XCTAssertNil(controller.errorMessage)
-    }
-
-    func testOffMainOlderPartialDoesNotOverwriteNewerOnMainPartial() async {
-        let center = TrackingNotificationCenter()
-        let harness = CaptureHarness()
-        let controller = DictationController(notificationCenter: center, backend: harness.backend)
-
-        await controller.start(initialText: "")
-        let onEvent = harness.lastEventHandler
-        XCTAssertNotNil(onEvent)
-
-        // Deliver an older partial off-main (queuing a main-actor drain), then a newer partial on-main before the drain runs.
-        postOffMain {
-            onEvent?(DictationController.RecognitionEvent(spoken: "older", isFinal: false, errorDescription: nil))
-        }
-        harness.emit(spoken: "older and newer")
-
-        let queuedDrainCompleted = expectation(description: "Queued main-actor recognition drain completes")
-        controller.onRecognitionDrainCompleted = { queuedDrainCompleted.fulfill() }
-        await fulfillment(of: [queuedDrainCompleted], timeout: 2.0)
-
-        XCTAssertEqual(controller.transcript, "older and newer")
-
-        controller.stop()
         XCTAssertEqual(harness.stopCount, 1)
         XCTAssertEqual(center.activeObserverCount, 0)
     }
-}
-
-private func postOffMain(_ block: @escaping @Sendable () -> Void) {
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global(qos: .userInitiated).async {
-        precondition(!Thread.isMainThread)
-        block()
-        done.signal()
-    }
-    done.wait()
 }
 
 @MainActor
 private final class CaptureHarness {
     private(set) var startCount = 0
     private(set) var stopCount = 0
-    var onStart: (@MainActor (@escaping @Sendable (DictationController.RecognitionEvent) -> Void) throws -> Void)?
-    private var lastOnEvent: (@Sendable (DictationController.RecognitionEvent) -> Void)?
-    var lastEventHandler: (@Sendable (DictationController.RecognitionEvent) -> Void)? { lastOnEvent }
+    var onStart: (@MainActor (@escaping @MainActor (DictationController.RecognitionEvent) -> Void) throws -> Void)?
+    private var lastOnEvent: (@MainActor (DictationController.RecognitionEvent) -> Void)?
 
     var backend: DictationController.Backend {
         DictationController.Backend(

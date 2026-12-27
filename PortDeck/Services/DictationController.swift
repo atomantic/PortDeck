@@ -44,67 +44,12 @@ final class DictationController {
         }
     }
 
-    private final class RecognitionEventQueue: @unchecked Sendable {
-        private let lock = NSLock()
-        private var isReady = false
-        private var isDrainScheduled = false
-        private var events: [RecognitionEvent] = []
-
-        func enqueue(_ event: RecognitionEvent) -> Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            events.append(event)
-            guard isReady else { return false }
-            if !isDrainScheduled {
-                isDrainScheduled = true
-                return true
-            }
-            return Thread.isMainThread
-        }
-
-        func markReady() -> Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            isReady = true
-            guard !events.isEmpty, !isDrainScheduled else { return false }
-            isDrainScheduled = true
-            return true
-        }
-
-        func popNext() -> RecognitionEvent? {
-            lock.lock()
-            defer { lock.unlock() }
-            if events.isEmpty {
-                isDrainScheduled = false
-                return nil
-            }
-            return events.removeFirst()
-        }
-    }
-
-    private final class SessionInvalidationFlag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var invalidated = false
-
-        var isInvalidated: Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            return invalidated
-        }
-
-        func invalidate() {
-            lock.lock()
-            invalidated = true
-            lock.unlock()
-        }
-    }
-
     struct Backend {
         let requestSpeechAuthorization: @Sendable () async -> Bool
         let requestMicrophoneAuthorization: @Sendable () async -> Bool
         let isRecognizerAvailable: @MainActor () -> Bool
         let supportsOnDeviceRecognition: @MainActor () -> Bool
-        let startCapture: @MainActor (_ onEvent: @escaping @Sendable (RecognitionEvent) -> Void) throws -> ActiveCapture
+        let startCapture: @MainActor (_ onEvent: @escaping @MainActor (RecognitionEvent) -> Void) throws -> ActiveCapture
 
         static func live() -> Backend {
             let recognizer = SFSpeechRecognizer(locale: .current)
@@ -165,12 +110,14 @@ final class DictationController {
                         audioEngine.prepare()
                         try audioEngine.start()
 
+                        recognizer.queue = .main
                         capture.task = recognizer.recognitionTask(with: recognitionRequest) { result, error in
-                            onEvent(RecognitionEvent(
+                            let event = RecognitionEvent(
                                 spoken: result?.bestTranscription.formattedString,
                                 isFinal: result?.isFinal ?? false,
                                 errorDescription: error?.localizedDescription
-                            ))
+                            )
+                            MainActor.assumeIsolated { onEvent(event) }
                         }
 
                         return ActiveCapture(stop: { capture.stop() })
@@ -218,7 +165,6 @@ final class DictationController {
     @ObservationIgnored private var sceneActiveContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var activeCapture: ActiveCapture?
     @ObservationIgnored var onWaitingForSceneActive: (@MainActor () -> Void)?
-    @ObservationIgnored var onRecognitionDrainCompleted: (@MainActor () -> Void)?
     private var initialText = ""
     private var sessionID: UUID?
     @ObservationIgnored private var isSceneActive = true
@@ -281,29 +227,21 @@ final class DictationController {
             return
         }
 
-        let invalidationFlag = SessionInvalidationFlag()
-        installAudioObservers(for: id, invalidationFlag: invalidationFlag)
-        let eventQueue = RecognitionEventQueue()
+        installAudioObservers(for: id)
         do {
             let capture = try backend.startCapture { [weak self] event in
-                guard eventQueue.enqueue(event) else { return }
-                Self.runOnMainActor {
-                    self?.drainRecognitionQueue(eventQueue, sessionID: id, invalidationFlag: invalidationFlag)
-                }
+                self?.handleRecognitionEvent(event, sessionID: id)
             }
-            guard sessionID == id, !Task.isCancelled, !invalidationFlag.isInvalidated else {
+            guard sessionID == id, !Task.isCancelled else {
                 capture.stop()
                 stopIfCurrentSession(id)
                 return
             }
             activeCapture = capture
             isRecording = true
-            if eventQueue.markReady() {
-                drainRecognitionQueue(eventQueue, sessionID: id, invalidationFlag: invalidationFlag)
-            }
         } catch {
             guard sessionID == id else { return }
-            if !Task.isCancelled && !invalidationFlag.isInvalidated {
+            if !Task.isCancelled {
                 errorMessage = error.localizedDescription
             }
             stop()
@@ -328,23 +266,8 @@ final class DictationController {
         }
     }
 
-    private func drainRecognitionQueue(
-        _ queue: RecognitionEventQueue,
-        sessionID id: UUID,
-        invalidationFlag: SessionInvalidationFlag
-    ) {
-        while let event = queue.popNext() {
-            handleRecognitionEvent(event, sessionID: id, invalidationFlag: invalidationFlag)
-        }
-        onRecognitionDrainCompleted?()
-    }
-
-    private func handleRecognitionEvent(
-        _ event: RecognitionEvent,
-        sessionID id: UUID,
-        invalidationFlag: SessionInvalidationFlag
-    ) {
-        guard sessionID == id, !invalidationFlag.isInvalidated else { return }
+    private func handleRecognitionEvent(_ event: RecognitionEvent, sessionID id: UUID) {
+        guard sessionID == id else { return }
         if let spoken = event.spoken {
             transcript = initialText.isEmpty ? spoken : "\(initialText) \(spoken)"
             if event.isFinal { stop() }
@@ -391,29 +314,27 @@ final class DictationController {
         }
     }
 
-    private func installAudioObservers(for id: UUID, invalidationFlag: SessionInvalidationFlag) {
+    private func installAudioObservers(for id: UUID) {
         removeAudioObservers()
         let interruptionObserver = notificationCenter.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
-            queue: nil
+            queue: .main
         ) { [weak self] notification in
             guard let rawValue = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue,
                   AVAudioSession.InterruptionType(rawValue: rawValue) == .began else {
                 return
             }
-            invalidationFlag.invalidate()
-            Self.runOnMainActor {
+            MainActor.assumeIsolated {
                 self?.stopIfCurrentSession(id)
             }
         }
         let resetObserver = notificationCenter.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: nil,
-            queue: nil
+            queue: .main
         ) { [weak self] _ in
-            invalidationFlag.invalidate()
-            Self.runOnMainActor {
+            MainActor.assumeIsolated {
                 self?.stopIfCurrentSession(id)
             }
         }
