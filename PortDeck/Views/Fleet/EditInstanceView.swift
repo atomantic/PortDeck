@@ -47,10 +47,8 @@ struct EditInstanceView: View {
 
                 Section {
                     TextField("Server display name", text: $remoteName)
-                    if instance.authRequired || needsPassword {
-                        SecureField("PortOS password", text: $password)
-                            .textContentType(.password)
-                    }
+                    SecureField("PortOS password", text: $password)
+                        .textContentType(.password)
                 } header: {
                     Text("PortOS server")
                 } footer: {
@@ -86,6 +84,7 @@ struct EditInstanceView: View {
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
+        var sentPassword: String?
         do {
             let baseURL = try PortOSEndpoint.normalize(endpoint)
             guard instance.usesTailcat || !TailcatEndpoint.isTailcat(baseURL) else {
@@ -99,6 +98,7 @@ struct EditInstanceView: View {
                 needsPassword = true
                 throw PortOSAPIError.authenticationRequired
             }
+            sentPassword = requiresPassword ? password : nil
             if !requiresPassword && !health.authRequiredWasReported {
                 _ = try await appState.api.topology(baseURL: baseURL, password: nil)
             }
@@ -137,8 +137,12 @@ struct EditInstanceView: View {
             dismiss()
             await appState.syncFleetIfEnabled(modelContext: modelContext)
         } catch {
-            if case PortOSAPIError.authenticationRequired = error { needsPassword = true }
-            errorMessage = error.portOSDescription(instanceName: instance.displayName)
+            if case PortOSAPIError.authenticationRequired = error {
+                needsPassword = true
+                errorMessage = PortOSAPIError.passwordFailureMessage(sentPassword: sentPassword)
+            } else {
+                errorMessage = error.portOSDescription(instanceName: instance.displayName)
+            }
         }
     }
 }
