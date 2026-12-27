@@ -46,11 +46,9 @@ final class CaptureComposerModel {
 
     var text = DemoMode.isEnabled ? DemoData.captureText : "" {
         didSet {
-            if text != oldValue {
-                ownership.draftDidChange()
-                unconfirmed = nil
-            }
-            if text.isEmpty { mayHaveBeenSent = false }
+            if text != oldValue { ownership.draftDidChange() }
+            // Surrounding whitespace is not sent, so changing it is not an edit.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) != unconfirmed?.text { unconfirmed = nil }
             // Sent or cleared text is removed now, not at the next background save.
             if text != oldValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try? writeDraft() }
         }
@@ -79,7 +77,6 @@ final class CaptureComposerModel {
     // Set once the stored item has been read or replaced. Until then an empty
     // editor must not delete a draft that has not been restored yet.
     private var ownsStoredDraft = false
-    private var mayHaveBeenSent = false
     // The text of the request in flight; newer edits are not marked as sent.
     private var textBeingSent: String?
     // Submitted text that may already be saved; sending it again needs confirmation.
@@ -97,8 +94,7 @@ final class CaptureComposerModel {
             guard let draft, text.isEmpty else { return nil }
             text = draft.text
             usedDictation = draft.usedDictation
-            mayHaveBeenSent = draft.sendInProgress
-            if mayHaveBeenSent {
+            if draft.sendInProgress {
                 unconfirmed = (text.trimmingCharacters(in: .whitespacesAndNewlines), nil)
                 message = ("This draft may already have been sent. Check PortOS before sending it again.", .info)
             }
@@ -126,8 +122,7 @@ final class CaptureComposerModel {
                 text: text,
                 destination: selection?.destination ?? .brain,
                 usedDictation: usedDictation,
-                sendInProgress: mayHaveBeenSent
-                    || textBeingSent == trimmed
+                sendInProgress: textBeingSent == trimmed
                     || unconfirmed?.text == trimmed
             ))
             ownsStoredDraft = true
@@ -242,7 +237,6 @@ final class CaptureComposerModel {
                 summary: summary
             )
             message = (summary, .success)
-            mayHaveBeenSent = false
             unconfirmed = nil
             if ownership.ownsDraft(submission), instance.route == route {
                 text = ""

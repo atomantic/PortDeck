@@ -98,6 +98,8 @@ final class CaptureDraftStoreTests: XCTestCase {
         XCTAssertTrue(restored.needsSendConfirmation(to: instance, destination: .brain, date: .now))
         restored.text = "Edited"
         XCTAssertFalse(restored.needsSendConfirmation(to: instance, destination: .brain, date: .now))
+        restored.saveDraft()
+        XCTAssertFalse(launch().needsSendConfirmation(to: instance, destination: .brain, date: .now))
     }
 
     func testInterruptedSendWarnsOnEveryLaunchUntilResolved() throws {

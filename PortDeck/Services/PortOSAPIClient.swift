@@ -605,9 +605,10 @@ struct PortOSAPIClient: Sendable {
             throw Self.mayChangeData(request) ? PortOSAPIError.outcomeUnknown : .invalidResponse
         }
         guard (200...299).contains(http.statusCode) else {
-            // The Tailcat proxy answers 502 itself, also when it lost the upstream reply.
-            if http.statusCode == 502, Self.mayChangeData(request),
-               (try? decoder.decode(ServerErrorEnvelope.self, from: data))?.error == "TAILCAT_UNREACHABLE" {
+            // A gateway may time out, and the Tailcat proxy answers 502 itself, after
+            // PortOS received the request.
+            if Self.mayChangeData(request), http.statusCode == 504 || (http.statusCode == 502
+                && (try? decoder.decode(ServerErrorEnvelope.self, from: data))?.error == "TAILCAT_UNREACHABLE") {
                 throw PortOSAPIError.outcomeUnknown
             }
             throw Self.error(status: http.statusCode, data: data, passwordFree: passwordFree, decoder: decoder)

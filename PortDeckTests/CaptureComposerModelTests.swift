@@ -102,7 +102,8 @@ final class CaptureComposerModelTests: XCTestCase {
     func testLostConfirmationKeepsTheDraftAndAsksBeforeSendingAgain() async {
         let failures: [CaptureFailure] = [
             .network(.networkConnectionLost), .network(.timedOut),
-            .response(200, "not json"), .response(502, #"{"error":"TAILCAT_UNREACHABLE"}"#)
+            .response(200, "not json"), .response(502, #"{"error":"TAILCAT_UNREACHABLE"}"#),
+            .response(504, "Gateway Timeout")
         ]
         for destination in CaptureDestination.allCases {
             let place = destination == .dailyLog ? "Daily Log" : "Brain"
@@ -166,6 +167,14 @@ final class CaptureComposerModelTests: XCTestCase {
             change(model)
             XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date))
         }
+    }
+
+    func testWhitespaceOnlyEditStillAsks() async {
+        let model = draft()
+        let profile = instance
+        await send(model, to: profile, destination: .brain, failure: .network(.timedOut))
+        model.text = "Remember this"
+        XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .brain, date: date))
     }
 
     func testDailyLogHistoryAppendAsksForTheSameDayOnly() async {
