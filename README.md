@@ -147,7 +147,12 @@ channel. Run the script tests with
 directory is no longer used and can be deleted.
 
 Merges/pushes to `main` (also `testflight` and `release/**`) run CI first, then
-a serialized TestFlight deployment using the existing repository secrets. Before creating signing material or building the native transport, deployment checks the explicit release export metadata. A non-exempt declaration without a resolved Apple-issued code fails visibly with operator action in issue #33; this presence check does not determine legal classification or Apple approval. The
+a serialized TestFlight deployment using the existing repository secrets. A push
+that changes only the files listed under [Required PR check](#required-pr-check)
+runs no native tests and does not start a release. A later push of only those
+files does not retry a failed or cancelled deployment; run the workflow by hand
+from the Actions tab (`workflow_dispatch` on `main`), which always tests and
+deploys. Before creating signing material or building the native transport, deployment checks the explicit release export metadata. A non-exempt declaration without a resolved Apple-issued code fails visibly with operator action in issue #33; this presence check does not determine legal classification or Apple approval. The
 deployment reads Apple's existing build numbers and selects the next integer
 above both those records and `project.yml`; no build-number commit or recursive
 workflow is needed. It signs automatically, uploads, and waits up to 30 minutes
@@ -198,7 +203,16 @@ Actions. Leave “Require branches to be up to date before merging” off, and d
 not require the TestFlight deployment job. No owner bypass is needed by
 `deploy.sh`; ordinary PRs must satisfy the check. The gate runs portable script
 tests on Linux and requires successful native iOS validation for every change
-except regular Markdown files in `docs/`, `README.md` and `CHANGELOG.md`.
-Unknown paths, mixed changes, native-file renames/deletions, and workflow
-changes require native validation. Main/release pushes and manual runs always
-execute native validation before the independent deployment job.
+except changes confined to these regular files, which skip native tests and do
+not start a release:
+
+- `.quality.json`
+- `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `PLAN.md`, `PRIVACY.md` and `README.md` at the repository root
+- Markdown files under `.claude/` and `docs/`
+
+Unknown paths (including `APP_STORE_METADATA.md`, which the listing script
+reads), mixed changes, native-file renames/deletions, and workflow changes
+require native validation. Pushes compare the previous branch tip with the new
+one, and count as app changes when that tip is unavailable, such as on a new
+branch. Manual runs always execute native validation before the independent
+deployment job.

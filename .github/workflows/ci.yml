@@ -21,21 +21,22 @@ jobs:
     name: Script tests and change classification
     outputs:
       native_required: ${{ steps.paths.outputs.native_required }}
+      app_changed: ${{ steps.paths.outputs.app_changed }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Determine whether native validation is required
+      - name: Determine whether native validation and deployment are required
         id: paths
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          # Pushes compare the previous branch tip; full history is fetched above.
+          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          required=$(python3 scripts/ci_gate.py classify "$GITHUB_EVENT_NAME" "$PR_BASE" "$PR_HEAD")
-          echo "native_required=$required" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci_gate.py classify "$GITHUB_EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Test portable deployment scripts and app icon opacity
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
@@ -112,8 +113,14 @@ jobs:
   cd:
     runs-on: macos-latest
     name: Build and Deploy to TestFlight
-    needs: ci
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testflight' || startsWith(github.ref, 'refs/heads/release/'))) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: [preflight, ci]
+    # The status function matters: the implicit success() would also skip this
+    # job whenever any ancestor, such as native, was skipped.
+    if: >-
+      !cancelled() && needs.ci.result == 'success' &&
+      ((github.event_name == 'push' && needs.preflight.outputs.app_changed == 'true' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testflight' || startsWith(github.ref, 'refs/heads/release/'))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     concurrency:
       group: portdeck-testflight
       cancel-in-progress: false
