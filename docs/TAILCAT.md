@@ -128,8 +128,19 @@ xcodegen generate
 ```
 
 The script caches the framework against bridge sources, lockfiles, build flags,
-Go, and Xcode. CI builds it before generating the project. Local deployment and
-screenshot scripts use the same build step. `project.yml` remains authoritative.
+Go, and Xcode. Local deployment and screenshot scripts use the same build step.
+`project.yml` remains authoritative.
+
+CI caches the finished `Vendor/PortDeckTailcat.xcframework` with `actions/cache`
+in both the native test job and the TestFlight job. The key contains the runner
+OS, the Xcode build number, the Go version (`GO_VERSION` in `ci.yml`), and a hash
+of `Native/TailcatBridge/**` and `scripts/build_tailcat_bridge.sh`. There is no
+`restore-keys`, so a stale framework is never restored. On an exact hit, CI
+skips `setup-go`, the Go tests, and the framework build, and still runs
+`xcodegen generate`. Any other change to those inputs misses the cache, so CI runs
+the Go tests and rebuilds. Pull requests can read caches from `main` but cannot
+write caches that a release reads, so a pull request cannot change the framework
+used for TestFlight.
 The operator approved Apple’s questionnaire answers for the bundled standard
 encryption: standard algorithms outside Apple’s OS, no proprietary/nonstandard
 algorithms, and no France distribution. Apple reports that this path requires no
