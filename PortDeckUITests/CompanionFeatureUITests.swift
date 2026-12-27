@@ -79,13 +79,14 @@ final class CompanionFeatureUITests: XCTestCase {
 
         let versions = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'v1.8.'"))
         // The launch refresh has applied once every demo instance shows a version; only then is the baseline stable.
-        XCTAssertTrue(waitUntil(timeout: 8) { versions.count == 3 })
+        XCTAssertTrue(waitUntil(timeout: 8) { versions.count == 3 }, "Expected one version label per demo instance")
         Thread.sleep(forTimeInterval: 1.5)
         let before = (0..<versions.count).map { versions.element(boundBy: $0).label }
         pullToRefresh()
         XCTAssertTrue(
             waitUntil(timeout: 8) {
-                (0..<versions.count).allSatisfy { versions.element(boundBy: $0).label != before[$0] }
+                versions.count == before.count
+                    && (0..<before.count).allSatisfy { versions.element(boundBy: $0).label != before[$0] }
             },
             "Fleet versions did not all change after pull"
         )
