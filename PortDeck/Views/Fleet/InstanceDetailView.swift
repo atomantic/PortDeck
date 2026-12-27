@@ -405,9 +405,11 @@ struct InstanceDetailView: View {
         message = nil
         defer { if refreshID == id { isRefreshing = false } }
         do {
-            let result = try await check.run(api: appState.api, credentials: appState.credentials)
+            let result = try await check.run(api: appState.api, credentials: appState.credentials) { api, baseURL, password in
+                try await api.topology(baseURL: baseURL, password: password)
+            }
             guard check.isCurrent else { return }
-            adopt(result.topology, knownNotices: knownNotices)
+            adopt(result.response, knownNotices: knownNotices)
             try modelContext.save()
             await refreshRemoteDesktop(check: check, password: result.password)
         } catch is CancellationError {

@@ -25,9 +25,26 @@ final class FleetRefresh {
                     self.checking.insert(check.id)
                     defer { self.checking.remove(check.id) }
                     // Each failure is recorded on its own profile by the shared check.
-                    _ = try? await check.run(api: api, credentials: credentials)
+                    _ = try? await check.run(api: api, credentials: credentials) { api, baseURL, password in
+                        try await Self.accessCheck(api: api, baseURL: baseURL, password: password) { check.isCurrent }
+                    }
                 }
             }
+        }
+    }
+
+    /// Fleet only needs to learn whether the saved password works. `/api/instances/assignable`
+    /// applies the same access rule as `/api/instances` without the federation details.
+    /// PortOS builds from before 2026-08-18 lack that route and answer 404, so fall back to topology.
+    /// The fallback sends the password again, so it runs only while the profile is still current.
+    static func accessCheck(
+        api: PortOSAPIClient, baseURL: URL, password: String?, isCurrent: () -> Bool
+    ) async throws {
+        do {
+            _ = try await api.assignableInstances(baseURL: baseURL, password: password)
+        } catch PortOSAPIError.server(status: 404, _) {
+            guard isCurrent() else { throw CancellationError() }
+            _ = try await api.topology(baseURL: baseURL, password: password)
         }
     }
 }
@@ -54,9 +71,12 @@ struct InstanceRefresh {
             && instance.baseURL == baseURL && instance.syncUpdatedAt == updatedAt
     }
 
-    func run(
-        api: PortOSAPIClient, credentials: any CredentialStore
-    ) async throws -> (topology: PortOSTopology, password: String?) {
+    /// Checks health, then runs `secondRequest` with the saved password once health passes.
+    func run<Response>(
+        api: PortOSAPIClient,
+        credentials: any CredentialStore,
+        secondRequest: (PortOSAPIClient, URL, String?) async throws -> Response
+    ) async throws -> (response: Response, password: String?) {
         guard isCurrent else { throw CancellationError() }
         var discovered: PortOSHealth?
         do {
@@ -67,10 +87,10 @@ struct InstanceRefresh {
             if health.authRequired && (password?.isEmpty ?? true) {
                 throw PortOSAPIError.authenticationRequired
             }
-            let topology = try await api.topology(baseURL: baseURL, password: password)
+            let response = try await secondRequest(api, baseURL, password)
             guard isCurrent else { throw CancellationError() }
             instance.apply(health: health)
-            return (topology, password)
+            return (response, password)
         } catch {
             guard isCurrent, !(error is CancellationError) else { throw CancellationError() }
             if let discovered { instance.apply(health: discovered) }

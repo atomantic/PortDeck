@@ -176,8 +176,8 @@ struct AddInstanceView: View {
         do {
             if requiresPassword && password.isEmpty { throw PortOSAPIError.authenticationRequired }
             let duplicate = instances.contains {
-                $0.baseURLString == discoveredURL.absoluteString ||
-                (health.instanceID != nil && $0.instanceID == health.instanceID)
+                SyncedInstanceProfile(instance: $0)
+                    .isSameServer(baseURLString: discoveredURL.absoluteString, instanceID: health.instanceID)
             }
             guard !duplicate else {
                 throw PortOSAPIError.server(status: 409, message: "This PortOS instance is already in your fleet.")
