@@ -245,6 +245,16 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(controller.transcript, "Typed first. Met Sam about the launch then booked flights today")
     }
 
+    func testRevisedPunctuationInFullTextDoesNotRepeatEarlierPhrase() async {
+        let harness = CaptureHarness()
+        let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)
+
+        await controller.start(initialText: "")
+        harness.emit(spoken: "Met Sam about the launch", endsUtterance: true)
+        harness.emit(spoken: "Met Sam, about the launch. Then booked flights")
+        XCTAssertEqual(controller.transcript, "Met Sam, about the launch. Then booked flights")
+    }
+
     func testCorrectionWithinCurrentPhraseReplacesEarlierWording() async {
         let harness = CaptureHarness()
         let controller = DictationController(notificationCenter: TrackingNotificationCenter(), backend: harness.backend)

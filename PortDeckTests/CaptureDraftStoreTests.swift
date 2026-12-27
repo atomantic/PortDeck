@@ -61,6 +61,20 @@ final class CaptureDraftStoreTests: XCTestCase {
         XCTAssertNil(try store.load())
     }
 
+    func testTextTypedDuringASendIsNotMarkedAsSent() async throws {
+        let composer = launch()
+        composer.text = "Send me"
+        let transport = DraftTransport(store: store, body: #"{"ok":true,"result":{}}"#) { [store] in
+            await MainActor.run {
+                composer.text = "Typed later"
+                composer.saveDraft()
+                XCTAssertEqual(try? store.load()?.sendInProgress, false)
+            }
+        }
+        await send(composer, transport: transport)
+        XCTAssertEqual(try store.load()?.text, "Typed later")
+    }
+
     func testFailedSendKeepsTheDraftNoLongerInProgress() async throws {
         let composer = launch()
         composer.text = "Keep me"
@@ -146,14 +160,18 @@ private actor DraftTransport: HTTPTransport {
     private(set) var storedDuringSend: CaptureDraft?
     private(set) var source: String?
 
-    init(store: CaptureDraftStore?, body: String) {
+    private let duringSend: (@Sendable () async -> Void)?
+
+    init(store: CaptureDraftStore?, body: String, duringSend: (@Sendable () async -> Void)? = nil) {
         self.store = store
         self.body = body
+        self.duringSend = duringSend
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         if request.url?.path == "/api/auth/login" { return OperatorSessionFixture.login(request, token: "capture-session") }
         storedDuringSend = try store?.load()
+        await duringSend?()
         let json = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         source = json?["source"] as? String
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)

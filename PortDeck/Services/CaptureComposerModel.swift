@@ -50,6 +50,8 @@ final class CaptureComposerModel {
     // editor must not delete a draft that has not been restored yet.
     private var ownsStoredDraft = false
     private var mayHaveBeenSent = false
+    // The text of the request in flight; newer edits are not marked as sent.
+    private var textBeingSent: String?
 
     /// Restores the stored draft into an empty editor and returns its destination.
     /// A nil store (demo and in-memory launches) disables persistence. A failed
@@ -90,7 +92,8 @@ final class CaptureComposerModel {
                 text: text,
                 destination: selection?.destination ?? .brain,
                 usedDictation: usedDictation,
-                sendInProgress: isSubmitting || mayHaveBeenSent
+                sendInProgress: mayHaveBeenSent
+                    || textBeingSent == text.trimmingCharacters(in: .whitespacesAndNewlines)
             ))
             ownsStoredDraft = true
         }
@@ -145,11 +148,13 @@ final class CaptureComposerModel {
         let submittedDictation = usedDictation
         message = nil
         acceptedCapture = nil
+        textBeingSent = trimmed
         // Written before and after the request: a launch that finds it still in
         // progress warns, and sent text is removed. A failed write must not block Send.
         try? writeDraft()
         defer {
             ownership.finish(submission)
+            textBeingSent = nil
             try? writeDraft()
         }
         do {

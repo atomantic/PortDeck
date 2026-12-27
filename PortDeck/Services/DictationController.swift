@@ -290,11 +290,16 @@ final class DictationController {
         }
     }
 
+    private func words(_ phrase: String) -> [Substring] {
+        phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation && $0 != "'" && $0 != "’" }
+    }
+
     /// Some recognizer restarts (reported on iOS 18) return only the words after a pause.
     /// If the previous phrase ended and the new result does not extend it, keep that phrase.
     /// Otherwise the result is the full text so far (or a correction) and replaces the phrase.
     private func applyRecognizedText(_ spoken: String, endsUtterance: Bool) {
-        if currentPhraseEnded, !spoken.hasPrefix(currentPhrase) {
+        // Compare words: a full transcript may revise punctuation or capitalization.
+        if currentPhraseEnded, !words(spoken).starts(with: words(currentPhrase)) {
             finishedPhrases = joinNonEmpty(finishedPhrases, currentPhrase)
         }
         currentPhrase = spoken
