@@ -6,7 +6,7 @@ struct AppShellView: View {
 
     @Environment(\.scenePhase) private var phase
     @State private var draft: SharedDraft?
-    @State private var advance = false
+    @State private var shownDraftIDs: Set<UUID> = []
     @State private var draftError: String?
 
     var body: some View {
@@ -43,18 +43,16 @@ struct AppShellView: View {
             PracticeReminderSheet(destination: destination)
         }
         .sheet(item: $draft, onDismiss: {
-            if advance {
-                advance = false
-                Task { await reviewSharedDrafts() }
-            }
+            Task { await reviewSharedDrafts() }
         }) { item in
             SharedDraftView(draft: item) {
-                advance = true
                 draft = nil
             }
         }
         .task(id: phase) {
-            if phase == .active { await reviewSharedDrafts() }
+            guard phase == .active else { return }
+            shownDraftIDs = SharedDraftQueue.seed(presenting: draft)
+            await reviewSharedDrafts()
         }
         .alert("Shared drafts", isPresented: Binding(
             get: { draftError != nil }, set: { if !$0 { draftError = nil } }
@@ -64,11 +62,13 @@ struct AppShellView: View {
     }
 
     private func reviewSharedDrafts() async {
-        guard appState.persistsDrafts, draft == nil, appState.postPracticeReminderDestination == nil else { return }
+        guard phase == .active, appState.persistsDrafts, draft == nil, appState.postPracticeReminderDestination == nil else { return }
         do {
             let pending = try await SharedDraftStore.live.pending()
-            guard !Task.isCancelled, draft == nil, appState.postPracticeReminderDestination == nil else { return }
-            draft = pending.first
+            guard !Task.isCancelled, phase == .active, draft == nil, appState.postPracticeReminderDestination == nil else { return }
+            guard let next = SharedDraftQueue.next(in: pending, excluding: shownDraftIDs) else { return }
+            shownDraftIDs.insert(next.id)
+            draft = next
         } catch {
             draftError = error.localizedDescription
         }
@@ -94,5 +94,17 @@ private struct PracticeReminderSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+}
+
+/// Picks the draft to present next: the oldest pending draft not yet shown in this activation.
+enum SharedDraftQueue {
+    /// A new activation forgets earlier postponements, but a draft still on screen counts as shown.
+    static func seed(presenting current: SharedDraft?) -> Set<UUID> {
+        Set(current.map { [$0.id] } ?? [])
+    }
+
+    static func next(in pending: [SharedDraft], excluding shown: Set<UUID>) -> SharedDraft? {
+        pending.filter { !shown.contains($0.id) }.min { $0.created < $1.created }
     }
 }

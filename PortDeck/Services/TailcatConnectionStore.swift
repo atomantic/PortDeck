@@ -48,6 +48,10 @@ struct TailcatAwareCredentialStore: CredentialStore {
         try direct.discardDeviceFallback(for: instanceID)
     }
 
+    func adoptPassword(from oldID: UUID, to newID: UUID) throws {
+        try direct.adoptPassword(from: oldID, to: newID)
+    }
+
     func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws {
         let directIDs = try instanceIDs.filter { try tailcat.connection(for: $0) == nil }
         try direct.migratePasswords(for: directIDs, toICloud: toICloud)
