@@ -2,6 +2,7 @@
 import contextlib
 import io
 import itertools
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ci_gate import app_changed, docs_only, gate_passes, main
+from ci_gate import app_changed, docs_only, gate_passes, main, trusted_marker
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
 
@@ -46,12 +47,32 @@ class GateTests(unittest.TestCase):
                       "((github.event_name == 'push' && "
                       "needs.preflight.outputs.app_changed == 'true' &&", deploy)
 
+    def test_marker_is_uploaded_last_and_only_after_success(self):
+        native = WORKFLOW.read_text().split("\n  native:\n")[1].split("\n  ci:\n")[0]
+        steps = native.split("\n      - ")[1:]
+        record, upload = steps[-2], steps[-1]
+        self.assertIn("git rev-parse 'HEAD^{tree}'", record)
+        self.assertIn("name: native-ok-${{ steps.tested.outputs.tree }}", upload)
+        for step in (record, upload):
+            # An `if` without a status function keeps the implicit success().
+            self.assertIn("\n        if: github.event_name == 'pull_request'\n", step)
+        # A tolerated earlier failure would still count as success().
+        self.assertEqual(native.count("continue-on-error:"), 1)
+
+    def test_preflight_can_read_artifacts(self):
+        preflight = WORKFLOW.read_text().split("\n  preflight:\n")[1].split("\n  native:\n")[0]
+        for line in ("      actions: read", "      contents: read",
+                     "GH_TOKEN: ${{ github.token }}"):
+            self.assertIn(line, preflight)
+
     def test_invalid_pr_event_commit_ids_fail(self):
         with self.assertRaises(ValueError):
             app_changed("pull_request", "bad", "bad")
 
 
-class DiffTests(unittest.TestCase):
+class DiffFixture(unittest.TestCase):
+    """A throwaway repository on a `change` branch; defines no tests itself."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -59,6 +80,13 @@ class DiffTests(unittest.TestCase):
         original = Path.cwd()
         self.addCleanup(os.chdir, original)
         os.chdir(self.root)
+        # No marker unless a test provides one; never call the real API.
+        patcher = mock.patch("ci_gate.gh_api", return_value=b'{"artifacts": []}')
+        self.gh_api = patcher.start()
+        self.addCleanup(patcher.stop)
+        environment = mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/repo"})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
@@ -89,7 +117,8 @@ class DiffTests(unittest.TestCase):
     def classify(self, *args):
         output = io.StringIO()
         with mock.patch.object(sys, "argv", ["ci_gate.py", "classify", *args]), \
-                contextlib.redirect_stdout(output):
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(io.StringIO()):
             main()
         return output.getvalue().splitlines()
 
@@ -98,6 +127,9 @@ class DiffTests(unittest.TestCase):
         self.git("checkout", "main")
         self.git("merge", "--no-ff", "--no-edit", "change")
         return app_changed("pull_request", self.base, head)
+
+
+class DiffTests(DiffFixture):
 
     def test_document_only_add_edit_delete(self):
         Path("README.md").write_text("new")
@@ -192,3 +224,87 @@ class DiffTests(unittest.TestCase):
         self.assertTrue(app_changed("push", head, head))
         self.git("checkout", "main")
         self.assertTrue(app_changed("push", self.base, head))
+
+
+class MarkerTests(DiffFixture):
+    def setUp(self):
+        super().setUp()
+        self.write("PortDeck/View.swift")
+        self.head = self.commit()
+        self.name = "native-ok-" + self.git("rev-parse", "HEAD^{tree}")
+
+    def marker(self, **changes):
+        artifact = {"name": self.name, "expired": False,
+                    "workflow_run": {"repository_id": 1, "head_repository_id": 1}}
+        artifact.update(changes)
+        return artifact
+
+    def respond(self, *artifacts):
+        self.gh_api.return_value = json.dumps(
+            {"total_count": len(artifacts), "artifacts": list(artifacts)}).encode()
+
+    def assert_native_runs(self):
+        self.assertEqual(self.classify("push", self.base, self.head),
+                         ["native_required=true", "app_changed=true"])
+
+    def test_marker_for_the_pushed_tree_skips_native_but_still_deploys(self):
+        self.respond(self.marker(expired=True), self.marker())
+        self.assertEqual(self.classify("push", self.base, self.head),
+                         ["native_required=false", "app_changed=true"])
+        self.gh_api.assert_called_once_with(
+            f"repos/owner/repo/actions/artifacts?name={self.name}&per_page=100")
+
+    def test_marker_follows_the_tree_not_the_commit(self):
+        self.git("commit", "--amend", "-m", "merged")
+        self.head = self.git("rev-parse", "HEAD")
+        self.respond(self.marker())
+        self.assertEqual(self.classify("push", self.base, self.head)[0],
+                         "native_required=false")
+
+    def test_untrusted_markers_run_native(self):
+        fork = {"repository_id": 1, "head_repository_id": 2}
+        for artifact in (
+            self.marker(expired=True),
+            self.marker(expired=None),
+            self.marker(name="native-ok-" + "0" * 40),
+            self.marker(workflow_run=fork),
+            self.marker(workflow_run={"repository_id": 1, "head_repository_id": None}),
+            self.marker(workflow_run={}),
+            self.marker(workflow_run=None),
+            {},
+        ):
+            with self.subTest(artifact=artifact):
+                self.assertFalse(trusted_marker(artifact, self.name))
+                self.respond(artifact)
+                self.assert_native_runs()
+
+    def test_empty_or_malformed_responses_run_native(self):
+        for body in (b"", b"not json", b"null", b"[]", b"{}",
+                     b'{"artifacts": null}', b'{"artifacts": []}',
+                     b'{"artifacts": ["native-ok"]}', b'{"message": "Not Found"}'):
+            with self.subTest(body=body):
+                self.gh_api.return_value = body
+                self.assert_native_runs()
+
+    def test_failed_lookup_runs_native(self):
+        for error in (subprocess.CalledProcessError(1, "gh"),
+                      subprocess.TimeoutExpired("gh", 60), FileNotFoundError("gh")):
+            with self.subTest(error=error):
+                self.gh_api.side_effect = error
+                self.assert_native_runs()
+
+    def test_missing_repository_runs_native(self):
+        self.respond(self.marker())
+        del os.environ["GITHUB_REPOSITORY"]
+        self.assert_native_runs()
+
+    def test_unexpected_checkout_runs_native(self):
+        self.respond(self.marker())
+        self.git("commit", "--allow-empty", "-m", "moved")
+        self.assert_native_runs()
+
+    def test_manual_runs_never_look_for_a_marker(self):
+        self.respond(self.marker())
+        self.assertEqual(self.classify("workflow_dispatch", "", ""),
+                         ["native_required=true", "app_changed=true"])
+        self.gh_api.assert_not_called()

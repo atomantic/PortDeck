@@ -19,6 +19,9 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     name: Script tests and change classification
+    permissions:
+      contents: read
+      actions: read  # Look up the pull request run's tested-tree marker.
     outputs:
       native_required: ${{ steps.paths.outputs.native_required }}
       app_changed: ${{ steps.paths.outputs.app_changed }}
@@ -34,6 +37,7 @@ jobs:
           # Pushes compare the previous branch tip; full history is fetched above.
           BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 scripts/ci_gate.py classify "$GITHUB_EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
@@ -93,6 +97,29 @@ jobs:
           path: build/ci-evidence
           if-no-files-found: warn
           retention-days: 7
+
+      # Keep these two steps last and without a status function: they then run
+      # only after every step above passed, and a push of the same tree may
+      # skip this job. A lost marker only costs a repeat run.
+      - name: Record the tested tree
+        id: tested
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "$tree" > "$RUNNER_TEMP/native-ok.txt"
+
+      - name: Leave a passing-tree marker for the push run
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ok-${{ steps.tested.outputs.tree }}
+          path: ${{ runner.temp }}/native-ok.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   ci:
     name: Build & Test
