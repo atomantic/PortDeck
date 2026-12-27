@@ -17,15 +17,22 @@ struct FleetSyncCoordinator {
         worker = FleetSyncWorker(store: store, credentials: credentials, api: api)
     }
 
+    /// `didReplace` maps each dropped local ID to the iCloud row that took its
+    /// place, after that change is saved and before the publish can fail.
     func synchronize(
-        modelContext: ModelContext, optingIn: Bool = false, willCommit: () -> Void = {}
+        modelContext: ModelContext, optingIn: Bool = false,
+        unsentResultIDs: () -> Set<UUID> = { [] },
+        willCommit: () -> Void = {},
+        didReplace: ([UUID: PortOSInstance]) async -> Void = { _ in }
     ) async throws -> FleetSyncSummary {
         let rows = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
         // Pairings are device-owned. Send only their IDs so an incoming
         // profile cannot overwrite a pairing with the same identifier.
         let protectedIDs = Set(rows.filter(\.usesTailcat).map(\.localID))
         let local = rows.filter { !protectedIDs.contains($0.localID) }.map { SyncedInstanceProfile(instance: $0) }
-        let plan = try await worker.prepare(local: local, protectedIDs: protectedIDs, optingIn: optingIn)
+        let plan = try await worker.prepare(
+            local: local, protectedIDs: protectedIDs, unsentResultIDs: unsentResultIDs(), optingIn: optingIn
+        )
 
         func validatedRows() throws -> [UUID: PortOSInstance] {
             try Task.checkCancellation()
@@ -36,14 +43,16 @@ struct FleetSyncCoordinator {
                   local.allSatisfy({ profile in
                       guard let row = byID[profile.localID] else { return false }
                       return row.syncUpdatedAt == profile.updatedAt && row.baseURLString == profile.baseURLString
-                  }) else { throw FleetSyncError.fleetChanged }
+                  }),
+                  // A result recorded during the scan must not leave with its profile.
+                  unsentResultIDs().isDisjoint(with: plan.replacements.map(\.local.localID)) else { throw FleetSyncError.fleetChanged }
             return byID
         }
 
         // Check before any credential side effects, and again after suspension.
         var localByID = try validatedRows()
         willCommit()
-        if optingIn || !plan.retirements.isEmpty {
+        if optingIn || !plan.retirements.isEmpty || !plan.replacements.isEmpty {
             try await worker.updateCredentials(plan)
             localByID = try validatedRows()
         }
@@ -65,7 +74,20 @@ struct FleetSyncCoordinator {
             }
         }
 
+        var replacedBy: [UUID: PortOSInstance] = [:]
+        if !plan.replacements.isEmpty {
+            let merged = try modelContext.fetch(FetchDescriptor<PortOSInstance>())
+            for (local, remote) in plan.replacements {
+                guard let row = localByID[local.localID] else { continue }
+                replacedBy[local.localID] = merged.first { $0.localID == remote.localID }
+                modelContext.delete(row)
+            }
+        }
+
         try modelContext.save()
+        // Only now is it safe to drop the replaced rows' secrets.
+        await worker.discardSecrets(of: plan.replacements)
+        if !replacedBy.isEmpty { await didReplace(replacedBy) }
         try await worker.publish(plan.winners, comparedTo: plan.previous)
         return FleetSyncSummary(imported: imported, updated: updated, deleted: deleted)
     }
@@ -104,6 +126,8 @@ actor FleetSyncWorker {
         let winners: [SyncedInstanceProfile]
         let uploads: [UUID]?
         let retirements: [(local: SyncedInstanceProfile, deleted: Bool)]
+        /// Local profiles that give way to an iCloud profile for the same server.
+        let replacements: [(local: SyncedInstanceProfile, remote: SyncedInstanceProfile)]
     }
 
     func loadProfiles() throws -> [SyncedInstanceProfile] {
@@ -111,7 +135,9 @@ actor FleetSyncWorker {
         return try store.loadProfiles()
     }
 
-    func prepare(local: [SyncedInstanceProfile], protectedIDs: Set<UUID>, optingIn: Bool) throws -> Plan {
+    func prepare(
+        local: [SyncedInstanceProfile], protectedIDs: Set<UUID>, unsentResultIDs: Set<UUID>, optingIn: Bool
+    ) throws -> Plan {
         let previous = try loadProfiles()
         try Task.checkCancellation()
         var winners = Dictionary(uniqueKeysWithValues: previous.filter {
@@ -120,10 +146,23 @@ actor FleetSyncWorker {
             return !TailcatEndpoint.isTailcat(url)
         }.map { ($0.localID, $0) })
 
+        // Each device gives a server its own ID, so a profile iCloud has never seen
+        // may duplicate one that another device added. Sorted so devices agree.
+        let publishedIDs = Set(previous.map(\.localID))
+        let localIDs = Set(local.map(\.localID))
+        let arriving = winners.values
+            .filter { !$0.isDeleted && !localIDs.contains($0.localID) }
+            .sorted { ($0.addedAt, $0.localID.uuidString) < ($1.addedAt, $1.localID.uuidString) }
+
         var uploads: [UUID] = []
         var retirements: [(SyncedInstanceProfile, Bool)] = []
+        var replacements: [(SyncedInstanceProfile, SyncedInstanceProfile)] = []
         for profile in local {
-            if let remote = winners[profile.localID], remote.supersedes(profile) {
+            if !publishedIDs.contains(profile.localID), !unsentResultIDs.contains(profile.localID),
+               let remote = arriving.first(where: { $0.baseURLString == profile.baseURLString })
+                ?? arriving.first(where: { $0.isSameServer(as: profile) }) {
+                replacements.append((profile, remote))
+            } else if let remote = winners[profile.localID], remote.supersedes(profile) {
                 if remote.isDeleted || remote.baseURLString != profile.baseURLString {
                     retirements.append((profile, remote.isDeleted))
                 }
@@ -135,13 +174,17 @@ actor FleetSyncWorker {
             }
         }
         return Plan(previous: previous, winners: Array(winners.values),
-                    uploads: optingIn ? uploads : nil, retirements: retirements)
+                    uploads: optingIn ? uploads : nil, retirements: retirements, replacements: replacements)
     }
 
     func updateCredentials(_ plan: Plan) throws {
         try Task.checkCancellation()
         if let uploads = plan.uploads {
             try credentials.migratePasswords(for: uploads, toICloud: true)
+        }
+        for (local, remote) in plan.replacements where local.baseURLString == remote.baseURLString {
+            // iCloud's password wins; this only covers one it does not have.
+            try credentials.adoptPassword(from: local.localID, to: remote.localID)
         }
         for (local, deleted) in plan.retirements {
             try Task.checkCancellation()
@@ -152,6 +195,17 @@ actor FleetSyncWorker {
                 try credentials.discardDeviceFallback(for: local.localID)
             }
             let token = try api?.sessions.removePersistedToken(for: local.baseURLString)
+            if let url = URL(string: local.baseURLString) { api?.revokeSession(baseURL: url, token: token) }
+        }
+    }
+
+    /// Best effort: the rows are already gone, so a leftover item is unreachable.
+    func discardSecrets(of replacements: [(local: SyncedInstanceProfile, remote: SyncedInstanceProfile)]) async {
+        for (local, remote) in replacements {
+            try? credentials.removePassword(for: local.localID)
+            // Sessions are stored by address, so a shared address keeps its session.
+            guard local.baseURLString != remote.baseURLString else { continue }
+            let token = await api?.sessions.remove(for: local.baseURLString)
             if let url = URL(string: local.baseURLString) { api?.revokeSession(baseURL: url, token: token) }
         }
     }

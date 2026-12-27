@@ -92,6 +92,16 @@ struct SyncedInstanceProfile: Codable, Equatable, Sendable {
         try values.encodeIfPresent(deletedAt?.timeIntervalSinceReferenceDate, forKey: .deletedAtReferenceTime)
     }
 
+    /// Whether two entries are one server: the same address, or the same PortOS installation.
+    func isSameServer(as other: Self) -> Bool {
+        isSameServer(baseURLString: other.baseURLString, instanceID: other.instanceID)
+    }
+
+    func isSameServer(baseURLString: String, instanceID: String?) -> Bool {
+        self.baseURLString == baseURLString ||
+            (instanceID?.isEmpty == false && self.instanceID == instanceID)
+    }
+
     var effectiveDate: Date { deletedAt ?? updatedAt }
     var isDeleted: Bool { deletedAt != nil }
 
