@@ -224,8 +224,6 @@ final class FleetRefreshTests: XCTestCase {
     }
 }
 
-/// Holds the initial discovery calls until the test explicitly releases them.
-/// Even cancelled requests return a response to exercise stale-result handling.
 /// Edits the profile while the access check is in flight, then answers 404 for assignable.
 private actor EditDuringAccessCheck: HTTPTransport {
     private(set) var paths: [String] = []
@@ -252,6 +250,8 @@ private actor EditDuringAccessCheck: HTTPTransport {
     }
 }
 
+/// Holds the initial discovery calls until the test explicitly releases them.
+/// Even cancelled requests return a response to exercise stale-result handling.
 private actor DiscoveryGate: HTTPTransport {
     private let ready: XCTestExpectation
     private let batchSize: Int
