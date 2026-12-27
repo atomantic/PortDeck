@@ -151,7 +151,7 @@ jobs:
 
       - name: Restore built Tailcat framework
         id: tailcat-framework
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: Vendor/PortDeckTailcat.xcframework
           key: tailcat-framework-${{ runner.os }}-xcode-${{ steps.xcode.outputs.build }}-go-${{ env.GO_VERSION }}-${{ hashFiles('Native/TailcatBridge/**', 'scripts/build_tailcat_bridge.sh') }}
