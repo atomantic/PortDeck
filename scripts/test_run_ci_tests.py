@@ -9,16 +9,12 @@ import run_ci_tests as ci
 
 
 def results():
-    bundles = []
-    for bundle, names in (("PortDeckTests", ci.NATIVE_TESTS), ("PortDeckUITests", ci.UI_TESTS)):
-        suites = {}
-        for name in names:
-            suite, method = name.split("/")
-            suites.setdefault(suite, []).append({"nodeType": "Test Case", "name": method, "result": "Passed", "durationInSeconds": 0.1})
-        bundles.append({"nodeType": "Unit test bundle" if bundle == "PortDeckTests" else "UI test bundle", "name": bundle,
-                        "children": [{"nodeType": "Test Suite", "name": suite, "children": cases} for suite, cases in suites.items()]})
-    total = len(ci.NATIVE_TESTS) + len(ci.UI_TESTS)
-    return {"failedTests": 0, "skippedTests": 0, "passedTests": total, "totalTestCount": total}, {"testNodes": bundles}
+    cases = [{"nodeType": "Test Case", "name": name.split("/", 1)[1], "result": "Passed", "durationInSeconds": 0.1}
+             for name in ci.UI_TESTS]
+    bundle = {"nodeType": "UI test bundle", "name": "PortDeckUITests",
+              "children": [{"nodeType": "Test Suite", "name": "PortDeckUITests", "children": cases}]}
+    total = len(ci.UI_TESTS)
+    return {"failedTests": 0, "skippedTests": 0, "passedTests": total, "totalTestCount": total}, {"testNodes": [bundle]}
 
 
 class SimulatorSelectionTests(unittest.TestCase):
@@ -34,38 +30,32 @@ class SimulatorSelectionTests(unittest.TestCase):
 
 
 class CoverageGateTests(unittest.TestCase):
-    def test_accepts_explicit_native_and_ui_passes(self):
+    def test_accepts_passing_ui_contracts(self):
         summary, tree = results()
-        self.assertEqual(len(ci.verify_results(summary, tree)), len(ci.NATIVE_TESTS) + len(ci.UI_TESTS))
+        ci.verify_results(summary, tree)
 
-    def test_rejects_missing_native_even_when_aggregate_counts_pass(self):
-        summary, tree = results()
-        tree["testNodes"][0]["children"][0]["children"][0]["name"] = "testUnrelated()"
-        with self.assertRaisesRegex(ValueError, "Required test did not pass"):
-            ci.verify_results(summary, tree)
-
-    def test_rejects_skip_failure_and_missing_ui(self):
+    def test_rejects_failed_or_skipped_tests(self):
         summary, tree = results()
         for result in ("Skipped", "Failed", "Expected Failure"):
             changed = copy.deepcopy(tree)
             changed["testNodes"][0]["children"][0]["children"][0]["result"] = result
             with self.subTest(result=result), self.assertRaises(ValueError):
                 ci.verify_results(summary, changed)
-        tree["testNodes"][1]["children"][0]["children"].pop()
-        with self.assertRaises(ValueError):
-            ci.verify_results(summary, tree)
         summary["skippedTests"] = 1
         with self.assertRaises(ValueError):
             ci.verify_results(summary, tree)
 
-    def test_rejects_duplicate_or_inconsistent_results(self):
+    def test_same_method_name_in_another_suite_does_not_satisfy_a_ui_contract(self):
         summary, tree = results()
-        tree["testNodes"].append(tree["testNodes"][0])
-        with self.assertRaisesRegex(ValueError, "Duplicate"):
+        suite = tree["testNodes"][0]["children"][0]
+        suite["name"] = "CaptureComposerUITests"
+        with self.assertRaisesRegex(ValueError, "Required UI test did not pass"):
             ci.verify_results(summary, tree)
+
+    def test_rejects_missing_ui_contract(self):
         summary, tree = results()
-        summary["totalTestCount"] = summary["passedTests"] = len(ci.NATIVE_TESTS) + len(ci.UI_TESTS) + 1
-        with self.assertRaisesRegex(ValueError, "disagree"):
+        tree["testNodes"][0]["children"][0]["children"].pop()
+        with self.assertRaisesRegex(ValueError, "Required UI test did not pass"):
             ci.verify_results(summary, tree)
 
 

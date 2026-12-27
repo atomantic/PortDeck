@@ -214,7 +214,7 @@ if [ -z "$IPA_PATH" ]; then
 fi
 
 echo "🚀 Uploading iOS to TestFlight..."
-./scripts/upload_testflight.sh "$IPA_PATH" "$BUILD_DIR/ios_upload.log"
+./scripts/upload_testflight.sh "$IPA_PATH"
 echo "✅ iOS upload complete!"
 
 echo "✅ Build $NEW_BUILD submitted to TestFlight."

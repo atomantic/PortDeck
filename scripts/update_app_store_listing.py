@@ -25,8 +25,7 @@ DEFAULT_CONTACT_SOURCE_BUNDLE_ID = "net.shadowpuppet.EscapeMint"
 DEFAULT_LOCALE = "en-US"
 PROJECT_FILE = Path(__file__).resolve().parent.parent / "project.yml"
 MARKETING_VERSION_PATTERN = re.compile(
-    r"""^[ \t]*MARKETING_VERSION[ \t]*:[ \t]*(?:"(\d+(?:\.\d+)*)"|'(\d+(?:\.\d+)*)'|(\d+(?:\.\d+)*)(?=[ \t]|$))?[ \t]*(?:#.*)?$""",
-    re.MULTILINE,
+    r'^[ \t]*MARKETING_VERSION[ \t]*:[ \t]*(["]?)(\d+(?:\.\d+)*)\1[ \t]*(?:[ \t]+#.*)?$', re.MULTILINE
 )
 SCREENSHOT_SPECS = {
     "APP_IPHONE_67": Path("screenshots/en/iphone_6.9"),
@@ -76,19 +75,10 @@ def load_env(path: Path) -> dict[str, str]:
 def read_marketing_version() -> str:
     if not PROJECT_FILE.exists():
         raise RuntimeError(f"Project file not found: {PROJECT_FILE}")
-    text = PROJECT_FILE.read_text()
-    keys = re.findall(r"""^[ \t]*["']?MARKETING_VERSION["']?[ \t]*:""", text, re.MULTILINE)
-    values = [
-        match.group(1) or match.group(2) or match.group(3)
-        for match in MARKETING_VERSION_PATTERN.finditer(text)
-        if match.group(1) or match.group(2) or match.group(3)
-    ]
-    if len(keys) != 1 or len(values) != 1:
-        raise RuntimeError(
-            f"Expected exactly one MARKETING_VERSION dotted version in {PROJECT_FILE}, "
-            f"found {len(keys)} setting(s), {len(values)} valid; pass --version"
-        )
-    return values[0]
+    match = MARKETING_VERSION_PATTERN.search(PROJECT_FILE.read_text())
+    if not match:
+        raise RuntimeError(f"No dotted MARKETING_VERSION in {PROJECT_FILE}; pass --version")
+    return match.group(2)
 
 
 def b64url(data: bytes) -> bytes:

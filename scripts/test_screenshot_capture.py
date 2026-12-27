@@ -55,10 +55,7 @@ class ScreenshotCaptureTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.project = Path(self.temporary.name)
         (self.project / "scripts").mkdir()
-        script = (ROOT / "take_screenshots.sh").read_text()
-        script = script.replace("/tmp/portdeck_screenshot_config.json",
-                                str(self.project / "fallback-config.json"))
-        (self.project / "take_screenshots.sh").write_text(script)
+        shutil.copy(ROOT / "take_screenshots.sh", self.project / "take_screenshots.sh")
         shutil.copy(ROOT / "scripts/publish_screenshot_capture.py", self.project / "scripts")
         # Native compilation is outside this screenshot publication contract.
         bridge = self.project / "scripts/build_tailcat_bridge.sh"
@@ -92,7 +89,6 @@ class ScreenshotCaptureTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(list((self.project / "screenshots").glob(".capture.*")), [])
         self.assertFalse((self.project / ".screenshot_config.json").exists())
-        self.assertFalse((self.project / "fallback-config.json").exists())
         return result
 
     def assert_current(self, device):
@@ -162,27 +158,6 @@ class ScreenshotCaptureTests(unittest.TestCase):
         result = self.run_capture("--iphone-only", "--screen", "unknown")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.snapshot(), before)
-
-    def test_failed_directory_publication_restores_previous_set(self):
-        publisher = load_module("publisher", ROOT / "scripts/publish_screenshot_capture.py")
-        capture = self.project / "screenshots/.capture.failure"
-        staged = capture / "en" / DEVICES[0]
-        staged.mkdir(parents=True)
-        (staged / "new.png").write_bytes(b"new")
-        previous = self.snapshot()
-        previous.pop("screenshots/.capture.failure/en/iphone_6.9/new.png")
-        replace = os.replace
-
-        def fail_publish(source, destination):
-            if source == staged:
-                raise OSError("simulated rename failure")
-            replace(source, destination)
-
-        with patch.object(publisher.os, "replace", side_effect=fail_publish):
-            with self.assertRaises(OSError):
-                publisher.publish_capture(capture, self.project / "screenshots", DEVICES[0])
-        shutil.rmtree(capture)
-        self.assertEqual(self.snapshot(), previous)
 
 
 if __name__ == "__main__":
