@@ -101,7 +101,7 @@ final class CaptureComposerModelTests: XCTestCase {
 
     func testLostConfirmationKeepsTheDraftAndAsksBeforeSendingAgain() async {
         let failures: [CaptureFailure] = [
-            .network(.networkConnectionLost), .network(.timedOut),
+            .network(.networkConnectionLost), .network(.timedOut), .network(.cannotDecodeContentData),
             .response(200, "not json"), .response(502, #"{"error":"TAILCAT_UNREACHABLE"}"#),
             .response(504, "Gateway Timeout")
         ]
@@ -188,6 +188,12 @@ final class CaptureComposerModelTests: XCTestCase {
         XCTAssertTrue(model.message?.0.contains("Check Daily Log") ?? false)
         XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: "2026-10-01"))
         XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: "2026-10-02"))
+        // A second unconfirmed day does not release the first.
+        _ = await model.append(to: profile, captureDate: date, displayedDay: "2026-10-02",
+                               api: api, credentials: CaptureCredentials())
+        for day in ["2026-10-01", "2026-10-02"] {
+            XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: day))
+        }
     }
 
     private func send(_ model: CaptureComposerModel, to profile: PortOSInstance,

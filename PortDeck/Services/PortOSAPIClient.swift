@@ -595,7 +595,10 @@ struct PortOSAPIClient: Sendable {
             }
             if let error = error as? PortOSAPIError { throw error }
             // These can happen after the request left. Other failures mean no connection was made.
-            let afterSending: [URLError.Code] = [.networkConnectionLost, .timedOut, .badServerResponse, .cannotParseResponse]
+            let afterSending: [URLError.Code] = [
+                .networkConnectionLost, .timedOut, .badServerResponse, .cannotParseResponse,
+                .cannotDecodeContentData, .cannotDecodeRawData
+            ]
             if Self.mayChangeData(request), let code = (error as? URLError)?.code, afterSending.contains(code) {
                 throw PortOSAPIError.outcomeUnknown
             }

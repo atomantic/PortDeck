@@ -64,7 +64,8 @@ final class CaptureComposerModel {
             guard selection != oldValue else { return }
             ownership.draftDidChange()
             // A restored draft has no known target, so only an edit releases it.
-            if let oldValue, let selection, unconfirmed?.target != nil, Target(oldValue) != Target(selection) {
+            if let oldValue, let selection, unconfirmed?.targets.contains(nil) == false,
+               Target(oldValue) != Target(selection) {
                 unconfirmed = nil
             }
         }
@@ -79,8 +80,9 @@ final class CaptureComposerModel {
     private var ownsStoredDraft = false
     // The text of the request in flight; newer edits are not marked as sent.
     private var textBeingSent: String?
-    // Submitted text that may already be saved; sending it again needs confirmation.
-    private var unconfirmed: (text: String, target: Target?)?
+    // Submitted text that may already be saved, and where it went; sending it there
+    // again needs confirmation. A nil target (restored draft) matches any.
+    private var unconfirmed: (text: String, targets: [Target?])?
 
     /// Restores the stored draft into an empty editor and returns its destination.
     /// A nil store (demo and in-memory launches) disables persistence. A failed
@@ -95,7 +97,7 @@ final class CaptureComposerModel {
             text = draft.text
             usedDictation = draft.usedDictation
             if draft.sendInProgress {
-                unconfirmed = (text.trimmingCharacters(in: .whitespacesAndNewlines), nil)
+                unconfirmed = (text.trimmingCharacters(in: .whitespacesAndNewlines), [nil])
                 message = ("This draft may already have been sent. Check PortOS before sending it again.", .info)
             }
             return draft.destination
@@ -145,10 +147,9 @@ final class CaptureComposerModel {
     ) -> Bool {
         guard let unconfirmed,
               unconfirmed.text == text.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-        return unconfirmed.target == nil || unconfirmed.target == Target(
-            profileID: instance.localID, endpoint: instance.baseURLString,
-            destination: destination, day: displayedDay ?? Self.dateString(date)
-        )
+        let target = Target(profileID: instance.localID, endpoint: instance.baseURLString,
+                            destination: destination, day: displayedDay ?? Self.dateString(date))
+        return unconfirmed.targets.contains { $0 == nil || $0 == target }
     }
 
     func submit(
@@ -249,7 +250,7 @@ final class CaptureComposerModel {
             if error as? PortOSAPIError == .outcomeUnknown {
                 // Text edited during the request has not been sent.
                 if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-                    unconfirmed = (trimmed, target)
+                    unconfirmed = (trimmed, (unconfirmed?.targets ?? []) + [target])
                 }
                 let place = destination == .dailyLog ? "Daily Log" : "Brain"
                 message = ("No confirmation from \(profileName). This may already be saved. Check \(place) before sending again.", .error)
