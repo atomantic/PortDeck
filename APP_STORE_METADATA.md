@@ -42,7 +42,7 @@ There is no PortDeck-operated cloud. Instance credentials stay in Apple Keychain
 
 REQUIRES PORTOS
 
-PortOS is self-hosted software for machines you own and manage. This companion app does not provide hosted PortOS service. An offline demo is included so you can explore the experience before connecting your fleet.
+PortOS is self-hosted software for machines you own and manage. This companion app does not provide hosted PortOS service. Set an instance password on your PortOS computer before connecting this app. An offline demo is included so you can explore the experience before connecting your fleet.
 
 ## App Review notes
 

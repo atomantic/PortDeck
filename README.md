@@ -15,7 +15,7 @@ The app is now fleet-first. It connects directly to one or more PortOS instances
 - Discover identity and auth posture through public `GET /api/system/health`
 - Keep multiple instance profiles in SwiftData and choose the active capture/action target
 - Store each PortOS password separately in Keychain and authenticate with a PortOS operator session: PortDeck signs in through `POST /api/auth/login` and sends the session as `Authorization: Bearer` on every request to that instance. The session token stays in this device's Keychain, is never synced, and is revoked when the instance is removed or its password or endpoint changes. HTTP Basic is not used. The integration contract is PortOS [`docs/COMPANION_APP_API.md`](https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md).
-- On a password-free PortOS, reads work over the tailnet, but PortOS reserves writes for the machine itself; PortDeck asks you to set an instance password instead
+- Current PortOS needs an instance password: without one it refuses almost every request from another device, including adding it to the fleet
 - Optionally sync fleet profiles and passwords between the user's devices through iCloud Keychain
 - Inspect the active server's federation topology
 - Add, connect, probe, sync, enable/disable, full-mirror, and remove federation peers
@@ -41,7 +41,8 @@ The app and its Share extension use a dedicated Keychain access group for pendin
 
 1. Make sure the iPhone and the PortOS machine are signed into the same Tailscale network.
 2. Start or restart PortOS so the companion API described in [`docs/COMPANION_APP_API.md`](https://github.com/atomantic/PortOS/blob/main/docs/COMPANION_APP_API.md) is active.
-3. Confirm the endpoint from another tailnet device:
+3. Set an instance password. PortOS has none by default and accepts the first one only from a browser on the PortOS computer itself: open `http://localhost:5555` there (`http://localhost:5553` when HTTPS is on) and go to **Settings → Security**.
+4. Confirm the endpoint from another tailnet device:
 
    ```bash
    curl http://your-portos-host.tailnet.ts.net:5555/api/system/health
@@ -51,7 +52,7 @@ The app and its Share extension use a dedicated Keychain access group for pendin
 
    The response should include `instanceId`, `name`, `authRequired`, `scheme`, and `version`. PortDeck also supports the older response while a server is awaiting restart.
 
-4. Build the native dependency (Go 1.27.3+), generate the project, and run it from Xcode:
+5. Build the native dependency (Go 1.27.3+), generate the project, and run it from Xcode:
 
    ```bash
    ./scripts/build_tailcat_bridge.sh
@@ -59,9 +60,9 @@ The app and its Share extension use a dedicated Keychain access group for pendin
    open PortDeck.xcodeproj
    ```
 
-5. In the Fleet tab, tap **Add an instance**, choose HTTP or HTTPS, enter the MagicDNS host or Tailscale IP, and keep port `5555` unless that instance is configured differently.
-6. If PortOS reports that auth is enabled, enter that instance's PortOS password. PortDeck checks it by signing in, which opens one operator session for this device; `GET /api/auth/sessions` on the instance lists it. The password is written to this device's Keychain by default, and the session token always stays device-only. Capture, Tasks, actions, rename, peer changes, and remote desktop need that password: on a password-free instance PortDeck asks you to set one.
-7. To share fleet profiles and passwords with another device on the same Apple Account, enable **Sync fleet and passwords** in Settings. This is optional and requires iCloud Keychain on each participating device.
+6. In the Fleet tab, tap **Add an instance**, choose HTTP or HTTPS, enter the MagicDNS host or Tailscale IP, and keep port `5555` unless that instance is configured differently.
+7. When PortDeck shows the password field, enter that instance's PortOS password. PortDeck checks it by signing in, which opens one operator session for this device; `GET /api/auth/sessions` on the instance lists it. The password is written to this device's Keychain by default, and the session token always stays device-only. If it shows **No password set**, current PortOS refuses **Add to fleet**: finish step 3, then tap **Discover PortOS** again.
+8. To share fleet profiles and passwords with another device on the same Apple Account, enable **Sync fleet and passwords** in Settings. This is optional and requires iCloud Keychain on each participating device.
 
 The Tasks tab uses the selected profile's credential for `GET /api/instances/assignable` and exactly one `POST /api/cos/tasks`. The profile is the direct HTTP destination; the optional **Run on** value is a PortOS-provided federated `instanceId` inside that profile. **Any instance** omits the pin and leaves normal first-claim routing to PortOS. PortDeck does not broadcast, force-spawn, or persist task descriptions or history.
 

@@ -169,7 +169,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
         switch self {
         case .authenticationRequired: "PortOS rejected the password. Update the credential and try again."
         case .forbidden(_, let message): message
-        case .instancePasswordRequired: Self.instancePasswordMessage(for: "this PortOS instance")
+        case .instancePasswordRequired: Self.instancePasswordMessage(for: "This PortOS instance")
         case .rateLimited(let message): message
         case .missingSession: "PortOS accepted the password but did not start a session. Update PortOS and try again."
         case .reviewCursorExpired: "The review list changed. Refresh to load the latest items."
@@ -191,7 +191,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
     }
 
     static func instancePasswordMessage(for instanceName: String) -> String {
-        "Set an instance password on \(instanceName) to use this from PortDeck."
+        "\(instanceName) has no instance password. On that computer, open PortOS at localhost, set one in Settings → Security, then try again."
     }
 }
 

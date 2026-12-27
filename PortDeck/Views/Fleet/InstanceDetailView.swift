@@ -190,7 +190,7 @@ struct InstanceDetailView: View {
                 detailRow("Endpoint", instance.usesTailcat ? "Private Tailcat · port 5565" : instance.baseURLString, monospaced: true)
                 detailRow("Host", instance.hostname.isEmpty ? "Unknown" : instance.hostname)
                 detailRow("Version", instance.version.map { "v\($0)" } ?? "Unknown")
-                detailRow("Authentication", instance.authRequired ? "Operator session · Keychain" : "Tailnet trust")
+                detailRow("Authentication", instance.authRequired ? "Operator session · Keychain" : "No password set")
                 if let id = instance.instanceID { detailRow("Instance ID", id, monospaced: true) }
                 if let date = instance.lastReachableAt {
                     detailRow("Last reached", date.formatted(date: .abbreviated, time: .shortened))
