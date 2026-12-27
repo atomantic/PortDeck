@@ -51,7 +51,7 @@ struct AppShellView: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
-            shownDraftIDs = []
+            shownDraftIDs = SharedDraftQueue.seed(presenting: draft)
             await reviewSharedDrafts()
         }
         .alert("Shared drafts", isPresented: Binding(
@@ -100,6 +100,11 @@ private struct PracticeReminderSheet: View {
 
 /// Picks the draft to present next: the oldest pending draft not yet shown in this activation.
 enum SharedDraftQueue {
+    /// A new activation forgets earlier postponements, but a draft still on screen counts as shown.
+    static func seed(presenting current: SharedDraft?) -> Set<UUID> {
+        Set(current.map { [$0.id] } ?? [])
+    }
+
     static func next(in pending: [SharedDraft], excluding shown: Set<UUID>) -> SharedDraft? {
         pending.filter { !shown.contains($0.id) }.min { $0.created < $1.created }
     }
