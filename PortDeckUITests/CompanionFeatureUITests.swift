@@ -77,14 +77,18 @@ final class CompanionFeatureUITests: XCTestCase {
         app.launchArguments = ["-demo-data", "-demo-refresh-changes"]
         app.launch()
 
-        let versionPredicate = NSPredicate(format: "label BEGINSWITH 'v1.8.'")
-        let version = app.staticTexts.matching(versionPredicate).firstMatch
-        XCTAssertTrue(version.waitForExistence(timeout: 8))
-        // The launch-time refresh may still be in flight; let it settle before reading the baseline.
+        let versions = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'v1.8.'"))
+        // The launch refresh has applied once every demo instance shows a version; only then is the baseline stable.
+        XCTAssertTrue(waitUntil(timeout: 8) { versions.count == 3 })
         Thread.sleep(forTimeInterval: 1.5)
-        let before = version.label
+        let before = (0..<versions.count).map { versions.element(boundBy: $0).label }
         pullToRefresh()
-        XCTAssertTrue(waitUntil(timeout: 8) { version.label != before }, "Fleet version did not change after pull")
+        XCTAssertTrue(
+            waitUntil(timeout: 8) {
+                (0..<versions.count).allSatisfy { versions.element(boundBy: $0).label != before[$0] }
+            },
+            "Fleet versions did not all change after pull"
+        )
 
         tap(app.tabBars.buttons["Tasks"])
         let refreshedTask = app.descendants(matching: .any)["recentTask.demo-task-refreshed"]

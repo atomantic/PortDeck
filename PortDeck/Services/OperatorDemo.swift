@@ -34,6 +34,7 @@ struct OperatorDemo: Sendable {
             var sawExpiredCursor = false
             var staleItemRemoved = false
             var taskListLoads = 0
+            var refreshedTaskVisible = false
         }
 
         let lock = NSLock()
@@ -85,10 +86,14 @@ struct OperatorDemo: Sendable {
         }
         if method == "GET", path == tasksPath {
             let offset = query.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
-            fixtures.taskListLoads += 1
+            // Only a first-page reload is a refresh; later pages must keep the same row order.
+            if offset == 0 {
+                fixtures.taskListLoads += 1
+                fixtures.refreshedTaskVisible = refreshChanges && fixtures.taskListLoads > 1
+            }
             let created = fixtures.createdTasks.keys.sorted(by: >).compactMap { id in fixtures.createdTasks[id]?.row(id: id) }
             var refreshed: [[String: Any]] = []
-            if refreshChanges, fixtures.taskListLoads > 1 {
+            if fixtures.refreshedTaskVisible {
                 refreshed = [["id": refreshedID, "description": "Pulled task from the refreshed queue", "status": "pending"]]
             }
             let rows = created + refreshed + [sample, ["id": missingID, "description": "Check an archived rehearsal task", "status": "completed"]]
