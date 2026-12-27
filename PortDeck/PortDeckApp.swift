@@ -60,8 +60,11 @@ struct PortDeckApp: App {
                 .onOpenURL { appState.handle(url: $0) }
                 .onAppear { appDelegate.connect(to: appState) }
                 .onChange(of: scenePhase) {
-                    if scenePhase == .background && !appState.isOfflineDemo {
-                        Task { await appState.tailcat.disconnectAll() }
+                    if scenePhase != .background {
+                        BackgroundWrites.shared.cancelIdleAction()
+                    } else if !appState.isOfflineDemo {
+                        let tailcat = appState.tailcat
+                        BackgroundWrites.shared.runWhenIdle { await tailcat.disconnectAll() }
                     }
                 }
         }
