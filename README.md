@@ -88,14 +88,14 @@ xcodegen generate
 xcodebuild build \
   -project PortDeck.xcodeproj \
   -scheme PortDeck \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" \
   CODE_SIGNING_ALLOWED=NO
 
 xcodebuild test \
   -project PortDeck.xcodeproj \
   -scheme PortDeck \
   -only-testing:PortDeckTests \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" \
   CODE_SIGNING_ALLOWED=NO
 ```
 

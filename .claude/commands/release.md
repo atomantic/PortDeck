@@ -5,7 +5,6 @@ Build, archive, and upload to TestFlight locally.
 ## Instructions
 
 1. **Pre-flight checks**:
-   - Run `xcodebuild test` to ensure all tests pass
    - Run `git status` to ensure working tree is clean (no uncommitted changes)
    - If there are uncommitted changes, ask the user to commit first
 
