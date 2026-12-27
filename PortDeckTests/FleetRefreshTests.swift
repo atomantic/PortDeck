@@ -127,6 +127,22 @@ final class FleetRefreshTests: XCTestCase {
         XCTAssertNotNil(instance.lastError)
     }
 
+    func testFallbackSkipsTopologyWhenProfileChangesDuringAccessCheck() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        try context.save()
+        let transport = EditDuringAccessCheck {
+            instance.baseURLString = "https://changed.example:5555"
+            instance.markSyncMetadataChanged(at: instance.syncUpdatedAt.addingTimeInterval(1))
+            try? context.save()
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+        let paths = await transport.paths
+        XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable"])
+        XCTAssertEqual(instance.remoteName, "Original")
+    }
+
     func testTopologyAuthenticationChallengeUpgradesUnreportedAuthRequirement() async throws {
         let context = try makeContext()
         let instance = makeInstance(0, in: context)
@@ -210,6 +226,32 @@ final class FleetRefreshTests: XCTestCase {
 
 /// Holds the initial discovery calls until the test explicitly releases them.
 /// Even cancelled requests return a response to exercise stale-result handling.
+/// Edits the profile while the access check is in flight, then answers 404 for assignable.
+private actor EditDuringAccessCheck: HTTPTransport {
+    private(set) var paths: [String] = []
+    private let edit: @MainActor @Sendable () -> Void
+
+    init(edit: @escaping @MainActor @Sendable () -> Void) {
+        self.edit = edit
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = try XCTUnwrap(request.url)
+        paths.append(url.path)
+        let status: Int
+        let body: String
+        if url.path == "/api/system/health" {
+            status = 200
+            body = #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#
+        } else {
+            await edit()
+            status = 404
+            body = #"{"message":"Not found"}"#
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 private actor DiscoveryGate: HTTPTransport {
     private let ready: XCTestExpectation
     private let batchSize: Int

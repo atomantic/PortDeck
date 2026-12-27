@@ -26,7 +26,7 @@ final class FleetRefresh {
                     defer { self.checking.remove(check.id) }
                     // Each failure is recorded on its own profile by the shared check.
                     _ = try? await check.run(api: api, credentials: credentials) { api, baseURL, password in
-                        try await Self.accessCheck(api: api, baseURL: baseURL, password: password)
+                        try await Self.accessCheck(api: api, baseURL: baseURL, password: password) { check.isCurrent }
                     }
                 }
             }
@@ -36,10 +36,14 @@ final class FleetRefresh {
     /// Fleet only needs to learn whether the saved password works. `/api/instances/assignable`
     /// applies the same access rule as `/api/instances` without the federation details.
     /// PortOS builds from before 2026-08-18 lack that route and answer 404, so fall back to topology.
-    static func accessCheck(api: PortOSAPIClient, baseURL: URL, password: String?) async throws {
+    /// The fallback sends the password again, so it runs only while the profile is still current.
+    static func accessCheck(
+        api: PortOSAPIClient, baseURL: URL, password: String?, isCurrent: () -> Bool
+    ) async throws {
         do {
             _ = try await api.assignableInstances(baseURL: baseURL, password: password)
         } catch PortOSAPIError.server(status: 404, _) {
+            guard isCurrent() else { throw CancellationError() }
             _ = try await api.topology(baseURL: baseURL, password: password)
         }
     }

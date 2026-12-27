@@ -463,7 +463,7 @@ final class CredentialSyncWorkflowTests: XCTestCase {
             }
             let check = try XCTUnwrap(InstanceRefresh(instance))
             _ = try? await check.run(api: PortOSAPIClient(transport: transport), credentials: fixture.credentials) { api, baseURL, password in
-                try await FleetRefresh.accessCheck(api: api, baseURL: baseURL, password: password)
+                try await FleetRefresh.accessCheck(api: api, baseURL: baseURL, password: password) { check.isCurrent }
             }
 
             let requests = await transport.requests
