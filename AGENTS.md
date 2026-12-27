@@ -15,11 +15,11 @@ PortDeck is the iOS companion app for PortOS. `PortDeck` is the technical projec
 xcodegen generate
 
 xcodebuild build -project PortDeck.xcodeproj -scheme PortDeck \
-  -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
+  -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" CODE_SIGNING_ALLOWED=NO
 
 xcodebuild test -project PortDeck.xcodeproj -scheme PortDeck \
   -only-testing:PortDeckTests \
-  -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
+  -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" CODE_SIGNING_ALLOWED=NO
 # Faster local loop: the unsigned xcodebuild test above.
 # Matches the CI test gate: picks/boots a simulator, builds an ad hoc-signed host,
 # runs the native keychain tests and UI contracts (see docs/CI_TEST_TIMINGS.md).
