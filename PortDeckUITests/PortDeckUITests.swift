@@ -197,6 +197,51 @@ final class PortDeckUITests: XCTestCase {
         XCTAssertTrue(sixthEntry.waitForExistence(timeout: 8))
     }
 
+    func testPullToRefreshKeepsNeedsReviewSheetOpen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo-data", "-demo-refresh-changes"]
+        app.launch()
+        app.tabBars.buttons["Capture"].tap()
+        app.buttons["brain-needs-review"].tap()
+        let item = app.buttons["brain-review-item-A7100000-0000-4000-8000-000000000067"]
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        let pulled = app.buttons["brain-review-item-A7100000-0000-4000-8000-000000000069"]
+        XCTAssertFalse(pulled.exists)
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.exists)
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pulled.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testReturningFromActionDoesNotRequestTheManifestAgain() throws {
+        let app = XCUIApplication()
+        // Every manifest request alternates between an empty and a full list. The first request is
+        // empty, so a reload tap loads the full list. A redundant request on return would be empty.
+        app.launchArguments = ["-demo-data", "-demo-actions-reload"]
+        app.launch()
+        app.tabBars.buttons["Actions"].tap()
+
+        let reload = app.buttons["actions-reload"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 8))
+        reload.tap()
+
+        let recentEntries = app.staticTexts["Recent Brain entries"].firstMatch
+        XCTAssertTrue(recentEntries.waitForExistence(timeout: 8))
+        recentEntries.tap()
+        XCTAssertTrue(app.staticTexts["Last 5 captures."].waitForExistence(timeout: 5))
+
+        app.navigationBars.buttons.firstMatch.tap()
+        // Give a redundant request time to return an empty list before checking that the cached list survived.
+        Thread.sleep(forTimeInterval: 2)
+        // A returning visit must keep the loaded list: no spinner, no empty response replacing it.
+        XCTAssertTrue(app.staticTexts["Recent Brain entries"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["Loading live actions…"].exists)
+        XCTAssertFalse(app.buttons["actions-reload"].exists)
+    }
+
     func testDailyLogReminderSettingIsAvailable() {
         let app = XCUIApplication()
         app.launchArguments = ["-UseInMemoryStore"]

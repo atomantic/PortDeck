@@ -16,7 +16,6 @@ PROJECT="$PROJECT_DIR/PortDeck.xcodeproj"
 SCHEME="PortDeck"
 SCREENSHOTS_DIR="$PROJECT_DIR/screenshots"
 CONFIG_FILE_PROJECT="$PROJECT_DIR/.screenshot_config.json"
-CONFIG_FILE_TMP="/tmp/portdeck_screenshot_config.json"
 DERIVED_DATA="$PROJECT_DIR/.build/ScreenshotDerivedData"
 
 CAPTURE_IPHONE=true
@@ -91,13 +90,9 @@ if $CAPTURE_IPAD; then
 fi
 
 cleanup() {
-    rm -f "$CONFIG_FILE_PROJECT" "$CONFIG_FILE_TMP"
+    rm -f "$CONFIG_FILE_PROJECT"
     if [[ -n "$CAPTURE_DIR" ]]; then
-        if [[ -e "$CAPTURE_DIR/previous" ]]; then
-            echo "❌ Previous screenshots retained for recovery in $CAPTURE_DIR/previous" >&2
-        else
-            rm -rf "$CAPTURE_DIR"
-        fi
+        rm -rf "$CAPTURE_DIR"
     fi
     for device_spec in "${DEVICES[@]}"; do
         IFS='|' read -r udid _ <<< "$device_spec"
@@ -112,7 +107,6 @@ write_config() {
 import json, sys
 json.dump(dict(zip(("device", "output_dir", "target_screen"), sys.argv[1:])), sys.stdout)
 PYCONFIG
-    cp "$CONFIG_FILE_PROJECT" "$CONFIG_FILE_TMP"
 }
 
 echo "📸 PortOS App Store screenshot capture"

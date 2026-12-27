@@ -65,6 +65,14 @@ struct BrainReviewView: View {
                     Text("File in \(destination.label) on \(instance.displayName).")
                 }
             }
+            .refreshable {
+                // Pull-to-refresh only reloads the queue; while a capture is open it must not reset the review.
+                guard let instance, model.selectedID == nil else { return }
+                // Unstructured task so the reload finishes even if the refresh gesture ends early.
+                await Task {
+                    await model.reload(from: instance, api: appState.api, credentials: appState.credentials)
+                }.value
+            }
         }
     }
 
@@ -104,9 +112,6 @@ struct BrainReviewView: View {
             } else if model.entries.isEmpty {
                 ContentUnavailableView("All caught up", systemImage: "tray", description: Text("There are no captures awaiting review."))
             }
-        }
-        .refreshable {
-            await model.reload(from: instance, api: appState.api, credentials: appState.credentials)
         }
     }
 

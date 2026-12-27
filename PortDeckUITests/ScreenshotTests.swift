@@ -12,17 +12,12 @@ final class ScreenshotTests: XCTestCase {
     }()
 
     private lazy var configuration: [String: String] = {
-        let paths = [
-            "\(Self.projectDirectory)/.screenshot_config.json",
-            "/tmp/portdeck_screenshot_config.json"
-        ]
-        for path in paths {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-               let dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
-                return dictionary
-            }
+        let path = "\(Self.projectDirectory)/.screenshot_config.json"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
+            return [:]
         }
-        return [:]
+        return dictionary
     }()
 
     private var deviceType: String { configuration["device"] ?? "iphone_6.9" }

@@ -161,6 +161,8 @@ enum PortOSAPIError: LocalizedError, Equatable {
     case redirectedOutsideInstance
     case server(status: Int, message: String)
     case unreachable(String)
+    /// The request may have reached PortOS, but no answer came back to confirm what it did.
+    case outcomeUnknown
     case decoding(String)
 
     var errorDescription: String? {
@@ -175,6 +177,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
         case .redirectedOutsideInstance: "This PortOS instance redirected to a different server. Update its configured endpoint before trying again."
         case .server(let status, let message): "PortOS returned HTTP \(status): \(message)"
         case .unreachable(let message): "Could not reach this PortOS instance: \(message)"
+        case .outcomeUnknown: "PortOS did not answer in time. It may still be working, so check before trying again."
         case .decoding(let message): "PortOS returned data this app does not understand: \(message)"
         }
     }
@@ -208,6 +211,12 @@ extension Error {
 /// is never sent, because PortOS host control (every non-GET `/api/*`) requires a
 /// session. See PortOS `docs/COMPANION_APP_API.md`.
 struct PortOSAPIClient: Sendable {
+    static let defaultTimeout: TimeInterval = 15
+    /// For routes that answer only when the work is done. Just over PortOS's 5-minute
+    /// provider default, so PortOS can report its own timeout first. The Tailcat
+    /// proxy's `ResponseHeaderTimeout` must stay longer.
+    static let longRunningTimeout: TimeInterval = 330
+
     private let transport: any HTTPTransport
     let sessions: OperatorSessionStore
     private let writes: BackgroundWrites
@@ -341,7 +350,8 @@ struct PortOSAPIClient: Sendable {
             path: "/api/palette/action/\(id)",
             method: "POST",
             password: password,
-            body: body
+            body: body,
+            timeout: Self.longRunningTimeout
         )
     }
 
@@ -484,7 +494,8 @@ struct PortOSAPIClient: Sendable {
             path: "/api/instances/peers/\(peerID)/sync",
             method: "POST",
             password: password,
-            body: Data("{}".utf8)
+            body: Data("{}".utf8),
+            timeout: Self.longRunningTimeout
         )
     }
 
@@ -503,19 +514,22 @@ struct PortOSAPIClient: Sendable {
         queryItems: [URLQueryItem]? = nil,
         method: String = "GET",
         password: String? = nil,
-        body: Data? = nil
+        body: Data? = nil,
+        timeout: TimeInterval = PortOSAPIClient.defaultTimeout
     ) async throws -> Response {
         let url = try makeURL(baseURL: baseURL, path: path, queryItems: queryItems)
         // A read can be repeated safely. Anything else keeps running after the app
         // leaves the foreground, including a sign-in and the retry after it.
         guard method != "GET" else {
-            return try await authorizedRequest(baseURL: baseURL, url: url, method: method, password: password, body: body)
+            return try await authorizedRequest(
+                baseURL: baseURL, url: url, method: method, password: password, body: body, timeout: timeout
+            )
         }
         await writes.begin()
         let result: Result<Response, any Error>
         do {
             result = .success(try await authorizedRequest(
-                baseURL: baseURL, url: url, method: method, password: password, body: body
+                baseURL: baseURL, url: url, method: method, password: password, body: body, timeout: timeout
             ))
         } catch {
             result = .failure(error)
@@ -530,10 +544,11 @@ struct PortOSAPIClient: Sendable {
         url: URL,
         method: String,
         password: String?,
-        body: Data?
+        body: Data?,
+        timeout: TimeInterval
     ) async throws -> Response {
         guard let password, !password.isEmpty else {
-            let request = makeRequest(url: url, method: method, body: body, token: nil)
+            let request = makeRequest(url: url, method: method, body: body, token: nil, timeout: timeout)
             return try decode(try await send(request, passwordFree: true))
         }
 
@@ -543,7 +558,7 @@ struct PortOSAPIClient: Sendable {
         }
         if let cached = await sessions.token(for: key) {
             do {
-                return try await sendWithSession(url: url, method: method, body: body, token: cached, key: key)
+                return try await sendWithSession(url: url, method: method, body: body, token: cached, key: key, timeout: timeout)
             } catch PortOSAPIError.authenticationRequired {
                 // PortOS rejected the expired or revoked session before dispatching
                 // the request, so one fresh login and one retry are safe.
@@ -558,7 +573,7 @@ struct PortOSAPIClient: Sendable {
             // The profile may have disappeared or changed while login was in flight.
             guard await sessions.token(for: key) == token else { throw CancellationError() }
         }
-        return try await sendWithSession(url: url, method: method, body: body, token: token, key: key)
+        return try await sendWithSession(url: url, method: method, body: body, token: token, key: key, timeout: timeout)
     }
 
     /// Sends one session-authenticated request. A 401 retires the session it carried.
@@ -567,10 +582,12 @@ struct PortOSAPIClient: Sendable {
         method: String,
         body: Data?,
         token: String,
-        key: String
+        key: String,
+        timeout: TimeInterval
     ) async throws -> Response {
         do {
-            return try decode(try await send(makeRequest(url: url, method: method, body: body, token: token), passwordFree: false))
+            let request = makeRequest(url: url, method: method, body: body, token: token, timeout: timeout)
+            return try decode(try await send(request, passwordFree: false))
         } catch PortOSAPIError.authenticationRequired {
             await sessions.invalidate(token, for: key)
             throw PortOSAPIError.authenticationRequired
@@ -585,8 +602,14 @@ struct PortOSAPIClient: Sendable {
         return token
     }
 
-    private func makeRequest(url: URL, method: String, body: Data?, token: String?) -> URLRequest {
-        var request = URLRequest(url: url, timeoutInterval: 15)
+    private func makeRequest(
+        url: URL,
+        method: String,
+        body: Data?,
+        token: String?,
+        timeout: TimeInterval = PortOSAPIClient.defaultTimeout
+    ) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         // The token is read from login's Set-Cookie header and kept per profile, never
         // in HTTPCookieStorage.shared, which would mix instances that share a host.
         request.httpShouldHandleCookies = false
@@ -608,6 +631,9 @@ struct PortOSAPIClient: Sendable {
                 throw CancellationError()
             }
             if let error = error as? PortOSAPIError { throw error }
+            if request.timeoutInterval == Self.longRunningTimeout, (error as? URLError)?.code == .timedOut {
+                throw PortOSAPIError.outcomeUnknown
+            }
             throw PortOSAPIError.unreachable(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw PortOSAPIError.invalidResponse }

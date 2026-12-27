@@ -3,13 +3,14 @@
 CI builds all scheme test products once with `build-for-testing`, ad hoc signing
 (`CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO`) and the
 existing app entitlements. `test-without-building` reuses those products for the
-entire unit target and the same four UI smoke tests. No test assertion,
+entire unit target and the listed UI smoke tests (`UI_TESTS` in `scripts/run_ci_tests.py`). No test assertion,
 entitlement, skip behavior or app security policy changes. Serial test execution
 avoids extra simulator clones for these short suites.
 
-The result gate checks every test result against the summary, rejects skips and
-failures, and requires explicit `Passed` results for both native keychain tests
-and all four UI contracts. It also preserves #37's failure gate for the raw
+The result gate rejects any failed or skipped test, requires at least one passed
+test, and requires explicit `Passed` results for every listed UI contract. The unit
+target always runs in full, so a skipped or failed native keychain test fails the
+job without being listed by name. It also preserves #37's failure gate for the raw
 `During recovery, parent directory path reported as missing` diagnostic; the
 host remains disk-backed. Running unsigned locally remains possible, but does
 not satisfy CI's native-keychain evidence requirement.
@@ -42,25 +43,22 @@ this does not identify compilation as its cause.
   starts before the build so cold-runtime migration can overlap compilation;
   readiness wait is the remaining wait after building, not total boot latency.
 - Signed build-for-testing wall time, with `-showBuildTimingSummary` in the raw
-  log. CodeSign cumulative task time is reported separately; it is included in
-  build wall time, not an additional serial phase.
-- Test-without-building wall time, including install/host launch overhead, and
-  individual XCTest body durations from xcresult. Their difference includes
-  other Xcode orchestration and must not be described as pure launch time.
+  log.
+- Test-without-building wall time, including install/host launch overhead and
+  other Xcode orchestration; it must not be described as pure launch time.
 - Runner image, architecture, Xcode version, simulator runtime, counts and
   explicit results for every test.
 
 The job summary reports phase durations, and the `ci-test-evidence` artifact
 retains raw logs, JSON metrics, test summary/tree and the xcresult bundle for
 seven days, including on failure. Each phase has a deadline (boot readiness
-900 s, build 1,200 s, tests 900 s, result queries 60 s). A timeout kills the
+900 s, build 1,200 s, tests 900 s, result queries 180 s). A timeout kills the
 command group, records the failed phase and prints at most the last 80 log lines.
 The job has a 60-minute outer limit. Failures remain failures.
 
 Compare the PR run's `timings.json` with the hosted baseline above, checking the
 runner image/Xcode/runtime before interpreting differences. Local hardware
-measurements are validation only and cannot establish hosted speedup. The
-hosted after measurements are recorded once CI completes.
+measurements are validation only and cannot establish hosted speedup.
 
 The [first instrumented hosted run](https://github.com/atomantic/PortDeck/actions/runs/40270181124)
 failed before building or testing: the initial 180-second readiness limit expired

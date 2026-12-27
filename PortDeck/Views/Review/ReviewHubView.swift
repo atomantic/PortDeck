@@ -39,7 +39,7 @@ struct ReviewHubView: View {
             .disabled(model.isLoading)
         }
         .task(id: scope) { await refresh() }
-        .refreshable { await refresh() }
+        .refreshable { await Task { await refresh() }.value }
         .onChange(of: scope) {
             selectedRow = nil
             snoozeRow = nil

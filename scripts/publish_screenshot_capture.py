@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import os
+import shutil
 import sys
 
 
@@ -20,18 +21,10 @@ def publish_capture(capture: Path, output: Path, device: str, target: str = "") 
         published.mkdir(exist_ok=True)
         os.replace(images[0], published / images[0].name)
     else:
-        # Keep the old set until the fresh directory is in place, and restore it
-        # if publication fails. The caller removes the capture and backup on exit.
-        backup = capture / "previous"
-        had_previous = published.exists()
-        if had_previous:
-            os.replace(published, backup)
-        try:
-            os.replace(staged, published)
-        except OSError:
-            if had_previous:
-                os.replace(backup, published)
-            raise
+        # Rerunning the script regenerates any set that a failed move leaves missing.
+        if published.exists():
+            shutil.rmtree(published)
+        os.replace(staged, published)
     return len(images)
 
 
