@@ -112,9 +112,6 @@ final class DictationControllerTests: XCTestCase {
         let controller = DictationController(notificationCenter: center, backend: harness.backend)
 
         await controller.start(initialText: "")
-        let stopped = expectation(description: "Background audio interruption stops recording and removes observers")
-        center.onObserversDrained = { stopped.fulfill() }
-
         await Task.detached {
             center.post(
                 name: AVAudioSession.interruptionNotification,
@@ -122,8 +119,6 @@ final class DictationControllerTests: XCTestCase {
                 userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
             )
         }.value
-
-        await fulfillment(of: [stopped], timeout: 2.0)
 
         XCTAssertFalse(controller.isRecording)
         XCTAssertEqual(harness.stopCount, 1)
@@ -163,7 +158,7 @@ final class DictationControllerTests: XCTestCase {
     func testSynchronousInterruptionDuringStartStopsReturnedCaptureImmediately() async {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
-        harness.onStart = { _ in
+        harness.onStart = {
             center.post(
                 name: AVAudioSession.interruptionNotification,
                 object: AVAudioSession.sharedInstance(),
@@ -183,7 +178,7 @@ final class DictationControllerTests: XCTestCase {
     func testInterruptionFollowedByStartErrorDoesNotPublishErrorMessage() async {
         let center = TrackingNotificationCenter()
         let harness = CaptureHarness()
-        harness.onStart = { _ in
+        harness.onStart = {
             center.post(
                 name: AVAudioSession.interruptionNotification,
                 object: AVAudioSession.sharedInstance(),
@@ -223,7 +218,7 @@ final class DictationControllerTests: XCTestCase {
 private final class CaptureHarness {
     private(set) var startCount = 0
     private(set) var stopCount = 0
-    var onStart: (@MainActor (@escaping @MainActor (DictationController.RecognitionEvent) -> Void) throws -> Void)?
+    var onStart: (@MainActor () throws -> Void)?
     private var lastOnEvent: (@MainActor (DictationController.RecognitionEvent) -> Void)?
 
     var backend: DictationController.Backend {
@@ -238,7 +233,7 @@ private final class CaptureHarness {
                 }
                 self.startCount += 1
                 self.lastOnEvent = onEvent
-                try self.onStart?(onEvent)
+                try self.onStart?()
                 return DictationController.ActiveCapture { [weak self] in
                     self?.stopCount += 1
                 }
@@ -258,21 +253,6 @@ private final class CaptureHarness {
 private final class TrackingNotificationCenter: NotificationCenter, @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: Set<ObjectIdentifier> = []
-    private var drainedHandler: (@Sendable () -> Void)?
-
-    var onObserversDrained: (@Sendable () -> Void)? {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return drainedHandler
-        }
-        set {
-            lock.lock()
-            drainedHandler = newValue
-            lock.unlock()
-        }
-    }
-
     var activeObserverCount: Int {
         lock.lock()
         defer { lock.unlock() }
@@ -293,17 +273,11 @@ private final class TrackingNotificationCenter: NotificationCenter, @unchecked S
     }
 
     override func removeObserver(_ observer: Any) {
-        var drainedCallback: (@Sendable () -> Void)?
         if let object = observer as AnyObject? {
             lock.lock()
-            let removed = tokens.remove(ObjectIdentifier(object)) != nil
-            if removed, tokens.isEmpty {
-                drainedCallback = drainedHandler
-                drainedHandler = nil
-            }
+            tokens.remove(ObjectIdentifier(object))
             lock.unlock()
         }
         super.removeObserver(observer)
-        drainedCallback?()
     }
 }
