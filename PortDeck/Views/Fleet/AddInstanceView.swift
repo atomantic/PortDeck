@@ -173,6 +173,7 @@ struct AddInstanceView: View {
         errorMessage = nil
         defer { isWorking = false }
         var openedSession = false
+        var sentPassword: String?
         do {
             if requiresPassword && password.isEmpty { throw PortOSAPIError.authenticationRequired }
             let duplicate = instances.contains {
@@ -184,6 +185,7 @@ struct AddInstanceView: View {
             }
             do {
                 if requiresPassword {
+                    sentPassword = password
                     // Validates the password and seeds the operator session for this profile.
                     try await appState.api.login(baseURL: discoveredURL, password: password)
                     openedSession = true
@@ -208,7 +210,11 @@ struct AddInstanceView: View {
             // Do not leave a session behind for a profile that was never saved.
             if openedSession { await appState.api.endSession(baseURL: discoveredURL) }
             let label = localLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-            errorMessage = error.portOSDescription(instanceName: label.isEmpty ? health.name : label)
+            if case PortOSAPIError.authenticationRequired = error {
+                errorMessage = PortOSAPIError.passwordFailureMessage(sentPassword: sentPassword)
+            } else {
+                errorMessage = error.portOSDescription(instanceName: label.isEmpty ? health.name : label)
+            }
         }
     }
 }
