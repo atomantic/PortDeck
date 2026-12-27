@@ -82,7 +82,7 @@ final class PostPracticeReminderSettings {
 
     private(set) var configuration: Configuration?
     private(set) var isUpdating = false
-    private var schedulingProfile: UUID?
+    private var scheduling: PostPracticeReminderDestination?
     private let defaults: UserDefaults?
     private let scheduler: (any PostPracticeReminderScheduling)?
     private static let key = "postPracticeReminder"
@@ -98,22 +98,36 @@ final class PostPracticeReminderSettings {
     func set(destination: PostPracticeReminderDestination, time: Date) async throws {
         guard let scheduler, !isUpdating else { return }
         isUpdating = true
-        schedulingProfile = destination.profileID
+        scheduling = destination
         defer {
-            schedulingProfile = nil
+            scheduling = nil
             isUpdating = false
         }
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
         let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-        try await scheduler.schedule(destination: destination, minutes: minutes)
-        // A sync may remove the destination while the system asks for permission.
-        guard schedulingProfile != nil else {
-            clear()
-            return
+        var destination = destination
+        while true {
+            try await scheduler.schedule(destination: destination, minutes: minutes)
+            // A sync may remove or replace the destination while the system asks for permission.
+            guard let current = scheduling else {
+                clear()
+                return
+            }
+            if current == destination { break }
+            destination = current
         }
         let new = Configuration(destination: destination, minutes: minutes)
-        defaults?.set(try JSONEncoder().encode(new), forKey: Self.key)
-        configuration = new
+        try save(new)
+    }
+
+    /// Follows profiles to their replacements, keeping the chosen time.
+    func move(_ replacements: [UUID: PostPracticeReminderDestination]) async {
+        if let id = scheduling?.profileID, let new = replacements[id] { scheduling = new }
+        guard let current = configuration,
+              let new = replacements[current.destination.profileID] else { return }
+        try? save(Configuration(destination: new, minutes: current.minutes))
+        // An update in flight schedules the final destination itself.
+        if !isUpdating { try? await scheduler?.schedule(destination: new, minutes: current.minutes) }
     }
 
     func remove(for profileID: UUID) {
@@ -122,12 +136,17 @@ final class PostPracticeReminderSettings {
     }
 
     func reconcile(with profiles: [PortOSInstance]) {
-        if let schedulingProfile, !profiles.contains(where: { $0.localID == schedulingProfile }) {
-            self.schedulingProfile = nil
+        if let id = scheduling?.profileID, !profiles.contains(where: { $0.localID == id }) {
+            scheduling = nil
         }
         if let id = configuration?.destination.profileID, !profiles.contains(where: { $0.localID == id }) {
             clear()
         }
+    }
+
+    private func save(_ new: Configuration) throws {
+        defaults?.set(try JSONEncoder().encode(new), forKey: Self.key)
+        configuration = new
     }
 
     private func clear() {
