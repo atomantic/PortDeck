@@ -22,6 +22,7 @@
 		146477203B1EA104610D25F9 /* MediaJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C9F5FF64BA32BA8A71C71C /* MediaJob.swift */; };
 		181CE44086795935F286D07A /* SharedCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381876F8EFEA947F1888D93D /* SharedCapture.swift */; };
 		194E28D3B05B25A731C58633 /* ActionResultDisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01B002FBB64F5EC7DA4E9A5F /* ActionResultDisplayTests.swift */; };
+		1BE9EA77F8F4AD5EEB895850 /* BackgroundWritesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A1313EDCECCB07137BC49AC /* BackgroundWritesTests.swift */; };
 		1DF8130AADC9E5CC32B325B0 /* SharedDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE7D011BDCD32005F3C6C50E /* SharedDraft.swift */; };
 		2397E74C6B51CA70CFEFDE9D /* FleetInstanceRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 861B53204F64EE61105440BE /* FleetInstanceRemoval.swift */; };
 		23ECCCF79D4B9771F0BD01CE /* MediaJobsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF8B03CDA8C461A38FB0AA3 /* MediaJobsView.swift */; };
@@ -119,6 +120,7 @@
 		FC021E6903FAC141C7EC96DE /* PaletteActionBehavior.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC59D5552215A6B04E8D411 /* PaletteActionBehavior.swift */; };
 		FCCF9B2D37A34356A7823F46 /* CaptureReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B13D4C6C103D6DC27C2C42 /* CaptureReviewTests.swift */; };
 		FD5D93BCF26A698950445461 /* TaskFollowUpModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D3B2ECB1E38BA972F8CEE2 /* TaskFollowUpModel.swift */; };
+		FD94F69AD600A005806E48DE /* BackgroundWrites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C3F32F5FF2E10E6D9862C24 /* BackgroundWrites.swift */; };
 		FEE37A3CBA4F4C752A4FCE85 /* PaletteActionBehaviorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5407640AB5FFFD230780CCF /* PaletteActionBehaviorTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -171,6 +173,7 @@
 		11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogReminderTests.swift; sourceTree = "<group>"; };
 		125A49A665389775ED75180E /* DictationControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationControllerTests.swift; sourceTree = "<group>"; };
 		177CB4AC72B7FA9388E699A6 /* TailcatTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailcatTransportTests.swift; sourceTree = "<group>"; };
+		1A1313EDCECCB07137BC49AC /* BackgroundWritesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundWritesTests.swift; sourceTree = "<group>"; };
 		1A983807C7A402535A0E1074 /* FleetRemovalFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetRemovalFixture.swift; sourceTree = "<group>"; };
 		1B175D3721B7DE9D5865119D /* PortPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortPanel.swift; sourceTree = "<group>"; };
 		1EEE6276C0CE74A3AC23C8CD /* AddFederationPeerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFederationPeerView.swift; sourceTree = "<group>"; };
@@ -222,6 +225,7 @@
 		6914ECD585B8071A96C79116 /* PortOSEndpointTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortOSEndpointTests.swift; sourceTree = "<group>"; };
 		6A31BCAC6D377780A03C5578 /* RemoteDesktopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDesktopView.swift; sourceTree = "<group>"; };
 		6B351C0DF26B662D65EFFBB8 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
+		6C3F32F5FF2E10E6D9862C24 /* BackgroundWrites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundWrites.swift; sourceTree = "<group>"; };
 		71BE7692C55F8AC87E0DE547 /* PostPracticeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostPracticeView.swift; sourceTree = "<group>"; };
 		73751CAAA98EB04FCD634273 /* FleetModelStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetModelStoreTests.swift; sourceTree = "<group>"; };
 		76A99439416D3EC7E3E4F894 /* BrainDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainDemo.swift; sourceTree = "<group>"; };
@@ -411,6 +415,7 @@
 			children = (
 				03690F5A793D3A31C884C828 /* ActionArgumentsTests.swift */,
 				01B002FBB64F5EC7DA4E9A5F /* ActionResultDisplayTests.swift */,
+				1A1313EDCECCB07137BC49AC /* BackgroundWritesTests.swift */,
 				257B4C2EDB0AE72621B30F07 /* CaptureComposerModelTests.swift */,
 				F6B13D4C6C103D6DC27C2C42 /* CaptureReviewTests.swift */,
 				11E2276460E8A3BD70AF6C41 /* DailyLogReminderTests.swift */,
@@ -535,6 +540,7 @@
 			isa = PBXGroup;
 			children = (
 				628B2E2D873340C6D0FA2834 /* AppState.swift */,
+				6C3F32F5FF2E10E6D9862C24 /* BackgroundWrites.swift */,
 				76A99439416D3EC7E3E4F894 /* BrainDemo.swift */,
 				651DB896690D7AE420C3CFA8 /* BrainReviewModel.swift */,
 				2E7D33609EF87313EC8F6E2C /* CaptureComposerModel.swift */,
@@ -734,6 +740,7 @@
 			files = (
 				C284DBE197D76509603799DB /* ActionArgumentsTests.swift in Sources */,
 				194E28D3B05B25A731C58633 /* ActionResultDisplayTests.swift in Sources */,
+				1BE9EA77F8F4AD5EEB895850 /* BackgroundWritesTests.swift in Sources */,
 				0BCB134D03DB14C14F995E67 /* CaptureComposerModelTests.swift in Sources */,
 				FCCF9B2D37A34356A7823F46 /* CaptureReviewTests.swift in Sources */,
 				6FADA363733182D1264E3117 /* DailyLogReminderTests.swift in Sources */,
@@ -780,6 +787,7 @@
 				C4E0F8290CEDAA0C3950EFB1 /* AddTailcatInstanceView.swift in Sources */,
 				A7D04ACD6D4DD72891CB0909 /* AppShellView.swift in Sources */,
 				6DF58BF4B91E3E6BD340A2FB /* AppState.swift in Sources */,
+				FD94F69AD600A005806E48DE /* BackgroundWrites.swift in Sources */,
 				5D42FB703C307930516CF24A /* BrainDemo.swift in Sources */,
 				6FC871230852D6BC223D0623 /* BrainReview.swift in Sources */,
 				12CC90CDB3AB578950258A48 /* BrainReviewModel.swift in Sources */,
