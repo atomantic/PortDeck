@@ -67,30 +67,55 @@ APP_NAME="PortDeck"
 
 echo "🎯 Deploying to: iOS"
 
-# Auto-increment build # with rollback on failure.
+# Allocate build number locally, restoring tracked project files on every exit.
 CURRENT_BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION:' project.yml | awk '{print $2}')
 # Hosted releases do not commit their build number; consult Apple before a local upload too.
 NEW_BUILD=$(APPSTORE_API_PRIVATE_KEY_PATH="$KEY_PATH" python3 scripts/testflight_build.py next "$CURRENT_BUILD")
 echo "📦 Build number: $CURRENT_BUILD → $NEW_BUILD"
 
-ORIG_PROJECT_YML=$(mktemp)
-ORIG_PBXPROJ=$(mktemp)
-cp project.yml "$ORIG_PROJECT_YML"
-cp "$PROJECT/project.pbxproj" "$ORIG_PBXPROJ"
+# XcodeGen may regenerate more than the pbxproj. Save every tracked
+# project file (not user-local Xcode state) before changing the version.
+# This is a temporary copy, not a Git stash or branch.
+BUILD_METADATA=$(mktemp -d)
+git ls-files -z -- project.yml "$PROJECT" > "$BUILD_METADATA/files"
+while IFS= read -r -d '' file; do
+    mkdir -p "$BUILD_METADATA/original/$(dirname "$file")"
+    cp -p "$file" "$BUILD_METADATA/original/$file"
+done < "$BUILD_METADATA/files"
 
-
-DEPLOY_SUCCESS=false
-rollback_build_bump() {
-    if [ "$DEPLOY_SUCCESS" = "false" ]; then
-        echo "↩️  Rolling back build number bump (deploy did not complete)..."
-        cp "$ORIG_PROJECT_YML" project.yml 2>/dev/null || true
-        cp "$ORIG_PBXPROJ" "$PROJECT/project.pbxproj" 2>/dev/null || true
+restore_build_files() {
+    local status=$? restored=true
+    trap - EXIT
+    # The uploaded build number lives in App Store Connect, not in Git.
+    # Restore metadata even when upload succeeded.
+    while IFS= read -r -d '' file; do
+        if ! mkdir -p "$(dirname "$file")" || ! cp -p "$BUILD_METADATA/original/$file" "$file"; then
+            restored=false
+        fi
+    done < "$BUILD_METADATA/files"
+    if "$restored"; then
+        rm -rf "$BUILD_METADATA"
+        echo "📝 Restored local project build metadata"
+    else
+        echo "❌ Could not restore project metadata; original files retained at $BUILD_METADATA/original" >&2
+        status=1
     fi
-    rm -f "$ORIG_PROJECT_YML" "$ORIG_PBXPROJ"
+    exit "$status"
 }
-trap rollback_build_bump EXIT
+trap restore_build_files EXIT
 
-/usr/bin/sed -i '' "s/CURRENT_PROJECT_VERSION: ${CURRENT_BUILD}/CURRENT_PROJECT_VERSION: ${NEW_BUILD}/" project.yml
+python3 - "$CURRENT_BUILD" "$NEW_BUILD" <<'PY_VERSION'
+from pathlib import Path
+import sys
+
+path = Path("project.yml")
+data = path.read_bytes()
+old = f"CURRENT_PROJECT_VERSION: {sys.argv[1]}".encode()
+new = f"CURRENT_PROJECT_VERSION: {sys.argv[2]}".encode()
+if data.count(old) != 1:
+    raise SystemExit("Expected exactly one project build-number setting")
+path.write_bytes(data.replace(old, new, 1))
+PY_VERSION
 
 echo "⚙️  Regenerating Xcode project..."
 xcodegen generate
@@ -195,14 +220,9 @@ echo "✅ iOS upload complete!"
 echo "✅ Build $NEW_BUILD submitted to TestFlight."
 echo "🔗 https://appstoreconnect.apple.com/teams/69a6de6e-c0f9-47e3-e053-5b8c7c11a4d1/apps/6792223291/testflight"
 
-git add project.yml "$PROJECT/project.pbxproj"
-# This local workflow already uploaded; its bookkeeping push must not upload again.
-git commit -m "build: bump to build $NEW_BUILD [skip ci]"
-DEPLOY_SUCCESS=true
-echo "📝 Committed build number bump"
-git pull --rebase --autostash
-git push
-echo "📤 Pushed build number bump"
+# The next allocation relies on Apple seeing this build, not a Git commit.
+echo "⏳ Waiting for Apple processing..."
+APPSTORE_API_PRIVATE_KEY_PATH="$KEY_PATH" python3 scripts/testflight_build.py wait "$NEW_BUILD"
 
 rm -rf "$BUILD_DIR"
 echo "🧹 Cleaned build artifacts"
