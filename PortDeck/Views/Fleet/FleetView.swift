@@ -4,6 +4,7 @@ import SwiftUI
 struct FleetView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \PortOSInstance.addedAt) private var instances: [PortOSInstance]
 
     @State private var showingAddInstance = false
@@ -11,6 +12,7 @@ struct FleetView: View {
     @State private var fleetRefresh = FleetRefresh()
     @State private var isRefreshing = false
     @State private var refreshError: String?
+    @State private var foregroundRefresh = FleetForegroundRefresh()
 
     private var orderedInstances: [PortOSInstance] {
         instances.sorted {
@@ -99,6 +101,16 @@ struct FleetView: View {
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
                 if !instances.isEmpty { await refreshAll() }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if foregroundRefresh.scenePhaseChanged(to: phase, isFleetSelected: appState.selectedTab == .fleet) {
+                    Task { await refreshAfterForeground() }
+                }
+            }
+            .onChange(of: appState.selectedTab) { _, tab in
+                if foregroundRefresh.fleetSelectionChanged(isFleetSelected: tab == .fleet) {
+                    Task { await refreshAfterForeground() }
+                }
+            }
         }
     }
 
@@ -155,6 +167,14 @@ struct FleetView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
         }
+    }
+
+    /// Apply iCloud-delivered profile changes before checking servers, so a
+    /// refresh never saves a stale copy of a profile over a newer one.
+    @MainActor
+    private func refreshAfterForeground() async {
+        await appState.syncFleetIfEnabled(modelContext: modelContext)
+        if !instances.isEmpty { await refreshAll() }
     }
 
     @MainActor
