@@ -135,7 +135,7 @@ Run the screenshot publishing regression tests without simulators or Apple crede
 
 ## Deployment
 
-`./deploy.sh` performs the MortalLoom-standard local TestFlight workflow. It requires a clean working tree and the App Store Connect credentials in `.env`, runs tests unless `--skip-tests` is supplied, increments the build with rollback on failure, makes a signed App Store archive, uploads through `altool --upload-package`, and commits, rebases, and pushes the successful build-number bump.
+`./deploy.sh` performs the MortalLoom-standard local TestFlight workflow. It requires a clean working tree and the App Store Connect credentials in `.env`, runs tests unless `--skip-tests` is supplied, allocates a build number temporarily, makes a signed App Store archive, uploads through `altool --upload-package`, and restores tracked build metadata on success or failure. It never commits or pushes.
 
 The deployment scripts need only `python3` (3.9 or newer, including the macOS system
 Python) and its standard library; there is nothing to install. Before building,
@@ -154,7 +154,9 @@ workflow is needed. It signs automatically, uploads, and waits up to 30 minutes
 for Apple processing. A pending/failed result is visible in the job summary.
 Do not run `deploy.sh` concurrently with hosted deployment: choose one delivery
 route for a release. The local workflow remains available for manual releases;
-its post-upload bookkeeping commit uses `[skip ci]` to prevent a second upload.
+its upload does not require a Git push or a branch protection bypass. It also waits
+for Apple processing; if that wait reports a failure, inspect TestFlight before
+retrying an already submitted upload.
 
 ### CI signing identity
 
@@ -185,5 +187,18 @@ step checks Apple processing, without changing beta descriptions, feedback
 contacts, encryption answers, or tester groups.
 
 The manual workflow uses the same Apple-backed build-number allocator, so a local
-release after a hosted release cannot reuse the hosted build number even though
-`project.yml` retains its baseline until a successful local bookkeeping commit.
+release after a hosted release uses the latest build visible to Apple even though
+`project.yml` retains its baseline. Wait until Apple lists a submitted build before
+starting another deployment.
+
+### Required PR check
+
+Set a main-branch rule requiring the single **Build & Test** check from GitHub
+Actions. Leave “Require branches to be up to date before merging” off, and do
+not require the TestFlight deployment job. No owner bypass is needed by
+`deploy.sh`; ordinary PRs must satisfy the check. The gate runs portable script
+tests on Linux and requires successful native iOS validation for every change
+except regular Markdown files in `docs/`, `README.md` and `CHANGELOG.md`.
+Unknown paths, mixed changes, native-file renames/deletions, and workflow
+changes require native validation. Main/release pushes and manual runs always
+execute native validation before the independent deployment job.

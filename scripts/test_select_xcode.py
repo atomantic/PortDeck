@@ -4,6 +4,7 @@ import plistlib
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -23,6 +24,7 @@ def make_xcode(apps, folder, version, build="17A100", license_type="GM", develop
     return apps / folder
 
 
+@unittest.skipUnless(sys.platform == "darwin", "Apple plutil and Xcode bundle semantics require macOS")
 class SelectXcodeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

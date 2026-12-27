@@ -16,20 +16,48 @@ env:
   IPHONEOS_DEPLOYMENT_TARGET: ${{ vars.IPHONEOS_DEPLOYMENT_TARGET }}
 
 jobs:
-  ci:
+  preflight:
+    runs-on: ubuntu-latest
+    name: Script tests and change classification
+    outputs:
+      native_required: ${{ steps.paths.outputs.native_required }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine whether native validation is required
+        id: paths
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          required=$(python3 scripts/ci_gate.py classify "$GITHUB_EVENT_NAME" "$PR_BASE" "$PR_HEAD")
+          echo "native_required=$required" >> "$GITHUB_OUTPUT"
+
+      - name: Test portable deployment scripts and app icon opacity
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+  native:
+    needs: preflight
+    if: needs.preflight.outputs.native_required == 'true'
     runs-on: macos-latest
-    name: Build & Test
+    name: Native iOS build and tests
     timeout-minutes: 60
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Xcode
         run: ./scripts/select_xcode.sh
 
-      - name: Test deployment scripts and app icon opacity
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Test macOS Xcode selection script
+        run: python3 -m unittest discover -s scripts -p 'test_select_xcode.py'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -64,6 +92,22 @@ jobs:
           path: build/ci-evidence
           if-no-files-found: warn
           retention-days: 7
+
+  ci:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    needs: [preflight, native]
+    if: always()
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Enforce required CI results
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          NATIVE_REQUIRED: ${{ needs.preflight.outputs.native_required }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+        run: python3 scripts/ci_gate.py gate "$PREFLIGHT_RESULT" "$NATIVE_REQUIRED" "$NATIVE_RESULT"
 
   cd:
     runs-on: macos-latest

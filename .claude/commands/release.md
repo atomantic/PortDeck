@@ -20,7 +20,7 @@ Build, archive, and upload to TestFlight locally.
    - If you see "UPLOAD FAILED", check the error message for validation issues (missing Info.plist keys, etc.)
 
 4. **Post-upload**:
-   - The deploy script auto-commits and pushes the build number bump
+   - The deploy script restores tracked project metadata after upload and waits for Apple processing; it does not commit or push
    - Inform the user the build should appear in TestFlight within 5-10 minutes
    - Provide the TestFlight link: https://appstoreconnect.apple.com/teams/69a6de6e-c0f9-47e3-e053-5b8c7c11a4d1/apps/6792223291/testflight
 
