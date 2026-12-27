@@ -161,6 +161,8 @@ enum PortOSAPIError: LocalizedError, Equatable {
     case redirectedOutsideInstance
     case server(status: Int, message: String)
     case unreachable(String)
+    /// The request may have reached PortOS, but no answer came back to confirm what it did.
+    case outcomeUnknown
     case decoding(String)
 
     var errorDescription: String? {
@@ -175,6 +177,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
         case .redirectedOutsideInstance: "This PortOS instance redirected to a different server. Update its configured endpoint before trying again."
         case .server(let status, let message): "PortOS returned HTTP \(status): \(message)"
         case .unreachable(let message): "Could not reach this PortOS instance: \(message)"
+        case .outcomeUnknown: "No confirmation from PortOS. It may still be working, so check before trying again."
         case .decoding(let message): "PortOS returned data this app does not understand: \(message)"
         }
     }
@@ -502,7 +505,7 @@ struct PortOSAPIClient: Sendable {
         let url = try makeURL(baseURL: baseURL, path: path, queryItems: queryItems)
         guard let password, !password.isEmpty else {
             let request = makeRequest(url: url, method: method, body: body, token: nil)
-            return try decode(try await send(request, passwordFree: true))
+            return try await perform(request, passwordFree: true)
         }
 
         let key = Self.sessionKey(baseURL)
@@ -538,7 +541,7 @@ struct PortOSAPIClient: Sendable {
         key: String
     ) async throws -> Response {
         do {
-            return try decode(try await send(makeRequest(url: url, method: method, body: body, token: token), passwordFree: false))
+            return try await perform(makeRequest(url: url, method: method, body: body, token: token), passwordFree: false)
         } catch PortOSAPIError.authenticationRequired {
             await sessions.invalidate(token, for: key)
             throw PortOSAPIError.authenticationRequired
@@ -566,6 +569,21 @@ struct PortOSAPIClient: Sendable {
         return request
     }
 
+    private func perform<Response: Decodable>(_ request: URLRequest, passwordFree: Bool) async throws -> Response {
+        let result = try await send(request, passwordFree: passwordFree)
+        do {
+            return try decode(result)
+        } catch where Self.mayChangeData(request) {
+            throw PortOSAPIError.outcomeUnknown
+        }
+    }
+
+    /// Whether losing the answer leaves PortOS possibly changed. Login is a POST,
+    /// but its failure means the caller's own request was never sent.
+    private static func mayChangeData(_ request: URLRequest) -> Bool {
+        request.httpMethod != "GET" && request.url?.path != "/api/auth/login"
+    }
+
     private func send(_ request: URLRequest, passwordFree: Bool) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
@@ -576,10 +594,26 @@ struct PortOSAPIClient: Sendable {
                 throw CancellationError()
             }
             if let error = error as? PortOSAPIError { throw error }
+            // These can happen after the request left. Other failures mean no connection was made.
+            let afterSending: [URLError.Code] = [
+                .networkConnectionLost, .timedOut, .badServerResponse, .cannotParseResponse,
+                .cannotDecodeContentData, .cannotDecodeRawData
+            ]
+            if Self.mayChangeData(request), let code = (error as? URLError)?.code, afterSending.contains(code) {
+                throw PortOSAPIError.outcomeUnknown
+            }
             throw PortOSAPIError.unreachable(error.localizedDescription)
         }
-        guard let http = response as? HTTPURLResponse else { throw PortOSAPIError.invalidResponse }
+        guard let http = response as? HTTPURLResponse else {
+            throw Self.mayChangeData(request) ? PortOSAPIError.outcomeUnknown : .invalidResponse
+        }
         guard (200...299).contains(http.statusCode) else {
+            // A gateway may time out, and the Tailcat proxy answers 502 itself, after
+            // PortOS received the request.
+            if Self.mayChangeData(request), http.statusCode == 504 || (http.statusCode == 502
+                && (try? decoder.decode(ServerErrorEnvelope.self, from: data))?.error == "TAILCAT_UNREACHABLE") {
+                throw PortOSAPIError.outcomeUnknown
+            }
             throw Self.error(status: http.statusCode, data: data, passwordFree: passwordFree, decoder: decoder)
         }
         return (data, http)

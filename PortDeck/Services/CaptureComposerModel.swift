@@ -11,6 +11,26 @@ final class CaptureComposerModel {
         var endpoint: String? = nil
     }
 
+    private struct Target: Equatable {
+        let profileID: UUID?
+        let endpoint: String?
+        let destination: CaptureDestination
+        let day: String?
+
+        init(profileID: UUID?, endpoint: String?, destination: CaptureDestination, day: String) {
+            self.profileID = profileID
+            self.endpoint = endpoint
+            self.destination = destination
+            // The date only says where a Daily Log entry goes.
+            self.day = destination == .dailyLog ? day : nil
+        }
+
+        init(_ selection: Selection) {
+            self.init(profileID: selection.profileID, endpoint: selection.endpoint,
+                      destination: selection.destination, day: CaptureComposerModel.dateString(selection.date))
+        }
+    }
+
     struct AcceptedCapture {
         let profileID: UUID
         let profileName: String
@@ -27,7 +47,8 @@ final class CaptureComposerModel {
     var text = DemoMode.isEnabled ? DemoData.captureText : "" {
         didSet {
             if text != oldValue { ownership.draftDidChange() }
-            if text.isEmpty { mayHaveBeenSent = false }
+            // Surrounding whitespace is not sent, so changing it is not an edit.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) != unconfirmed?.text { unconfirmed = nil }
             // Sent or cleared text is removed now, not at the next background save.
             if text != oldValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try? writeDraft() }
         }
@@ -39,7 +60,15 @@ final class CaptureComposerModel {
         didSet { if usedDictation != oldValue { ownership.draftDidChange() } }
     }
     var selection: Selection? {
-        didSet { if selection != oldValue { ownership.draftDidChange() } }
+        didSet {
+            guard selection != oldValue else { return }
+            ownership.draftDidChange()
+            // A restored draft has no known target, so only an edit releases it.
+            if let oldValue, let selection, unconfirmed?.targets.contains(nil) == false,
+               Target(oldValue) != Target(selection) {
+                unconfirmed = nil
+            }
+        }
     }
     private(set) var acceptedCapture: AcceptedCapture?
     private var ownership = ComposerSubmissionOwnership()
@@ -49,9 +78,11 @@ final class CaptureComposerModel {
     // Set once the stored item has been read or replaced. Until then an empty
     // editor must not delete a draft that has not been restored yet.
     private var ownsStoredDraft = false
-    private var mayHaveBeenSent = false
     // The text of the request in flight; newer edits are not marked as sent.
     private var textBeingSent: String?
+    // Submitted text that may already be saved, and where it went; sending it there
+    // again needs confirmation. A nil target (restored draft) matches any.
+    private var unconfirmed: (text: String, targets: [Target?])?
 
     /// Restores the stored draft into an empty editor and returns its destination.
     /// A nil store (demo and in-memory launches) disables persistence. A failed
@@ -65,8 +96,8 @@ final class CaptureComposerModel {
             guard let draft, text.isEmpty else { return nil }
             text = draft.text
             usedDictation = draft.usedDictation
-            mayHaveBeenSent = draft.sendInProgress
-            if mayHaveBeenSent {
+            if draft.sendInProgress {
+                unconfirmed = (text.trimmingCharacters(in: .whitespacesAndNewlines), [nil])
                 message = ("This draft may already have been sent. Check PortOS before sending it again.", .info)
             }
             return draft.destination
@@ -88,12 +119,13 @@ final class CaptureComposerModel {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if ownsStoredDraft { try draftStore.clear() }
         } else {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             try draftStore.save(CaptureDraft(
                 text: text,
                 destination: selection?.destination ?? .brain,
                 usedDictation: usedDictation,
-                sendInProgress: mayHaveBeenSent
-                    || textBeingSent == text.trimmingCharacters(in: .whitespacesAndNewlines)
+                sendInProgress: textBeingSent == trimmed
+                    || unconfirmed?.text == trimmed
             ))
             ownsStoredDraft = true
         }
@@ -104,6 +136,20 @@ final class CaptureComposerModel {
     func receiveTranscript(_ value: String) {
         transcript = value
         text = value
+    }
+
+    /// Whether sending the current draft there could save it a second time.
+    func needsSendConfirmation(
+        to instance: PortOSInstance,
+        destination: CaptureDestination,
+        date: Date,
+        displayedDay: String? = nil
+    ) -> Bool {
+        guard let unconfirmed,
+              unconfirmed.text == text.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        let target = Target(profileID: instance.localID, endpoint: instance.baseURLString,
+                            destination: destination, day: displayedDay ?? Self.dateString(date))
+        return unconfirmed.targets.contains { $0 == nil || $0 == target }
     }
 
     func submit(
@@ -146,6 +192,8 @@ final class CaptureComposerModel {
         let profileName = instance.displayName
         let submittedDate = displayedDay ?? Self.dateString(date)
         let submittedDictation = usedDictation
+        let target = Target(profileID: profileID, endpoint: instance.baseURLString,
+                            destination: destination, day: submittedDate)
         message = nil
         acceptedCapture = nil
         textBeingSent = trimmed
@@ -176,7 +224,8 @@ final class CaptureComposerModel {
                     text: trimmed, date: submittedDate, source: submittedDictation ? "voice" : "text",
                     baseURL: baseURL, password: password
                 )
-                guard response.date == submittedDate else { throw PortOSAPIError.invalidResponse }
+                // PortOS accepted the append but did not confirm this day.
+                guard response.date == submittedDate else { throw PortOSAPIError.outcomeUnknown }
                 refreshedDay = response
                 summary = "Added to the daily log for \(submittedDate)."
             }
@@ -189,7 +238,7 @@ final class CaptureComposerModel {
                 summary: summary
             )
             message = (summary, .success)
-            mayHaveBeenSent = false
+            unconfirmed = nil
             if ownership.ownsDraft(submission), instance.route == route {
                 text = ""
                 transcript = ""
@@ -198,7 +247,16 @@ final class CaptureComposerModel {
             return refreshedDay
         } catch {
             guard ownership.ownsRequest(submission) else { return nil }
-            message = (error.portOSDescription(instanceName: profileName), .error)
+            if error as? PortOSAPIError == .outcomeUnknown {
+                // Text edited during the request has not been sent.
+                if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                    unconfirmed = (trimmed, (unconfirmed?.targets ?? []) + [target])
+                }
+                let place = destination == .dailyLog ? "Daily Log" : "Brain"
+                message = ("No confirmation from \(profileName). This may already be saved. Check \(place) before sending again.", .error)
+            } else {
+                message = (error.portOSDescription(instanceName: profileName), .error)
+            }
             return nil
         }
     }
@@ -212,7 +270,7 @@ final class CaptureComposerModel {
         return true
     }
 
-    static func dateString(_ date: Date) -> String {
+    nonisolated static func dateString(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")

@@ -5,6 +5,7 @@ struct DailyLogHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = DailyLogHistoryModel()
     @State private var date: Date
+    @State private var confirmResend = false
     @Bindable var composer: CaptureComposerModel
     let instances: [PortOSInstance]
 
@@ -126,9 +127,11 @@ struct DailyLogHistoryView: View {
                     .accessibilityLabel("Daily Log draft")
                     .accessibilityIdentifier("daily-log-draft")
                 Button {
-                    Task {
-                        await model.append(using: composer, captureDate: appState.dailyLogCaptureDate,
-                                           to: instance, api: appState.api, credentials: appState.credentials)
+                    if composer.needsSendConfirmation(to: instance, destination: .dailyLog,
+                                                      date: appState.dailyLogCaptureDate, displayedDay: date) {
+                        confirmResend = true
+                    } else {
+                        append(to: instance)
                     }
                 } label: {
                     if composer.isSubmitting {
@@ -139,10 +142,20 @@ struct DailyLogHistoryView: View {
                 }
                 .disabled(composer.isSubmitting || composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("daily-log-append")
+                .confirmationDialog("Send this again?", isPresented: $confirmResend, titleVisibility: .visible) {
+                    Button("Send again") { append(to: instance) }
+                }
                 if let message = model.appendMessage {
                     InlineMessage(text: message.0, kind: message.1)
                 }
             }
+        }
+    }
+
+    private func append(to instance: PortOSInstance) {
+        Task {
+            await model.append(using: composer, captureDate: appState.dailyLogCaptureDate,
+                               to: instance, api: appState.api, credentials: appState.credentials)
         }
     }
 
