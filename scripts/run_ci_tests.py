@@ -15,6 +15,7 @@ UI_TESTS = tuple(f"PortDeckUITests/{name}()" for name in (
     "testOfflineDemoCanBeEnteredFromSettingsWithoutLogin",
     "testDailyLogReminderSettingIsAvailable",
     "testTailcatSetupRejectsAnInvalidSecretLocally",
+    "testPullToRefreshKeepsNeedsReviewSheetOpen",
 ))
 EVIDENCE = Path("build/ci-evidence")
 RESULT = EVIDENCE / "tests.xcresult"

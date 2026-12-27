@@ -197,6 +197,22 @@ final class PortDeckUITests: XCTestCase {
         XCTAssertTrue(sixthEntry.waitForExistence(timeout: 8))
     }
 
+    func testPullToRefreshKeepsNeedsReviewSheetOpen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo-data"]
+        app.launch()
+        app.tabBars.buttons["Capture"].tap()
+        app.buttons["brain-needs-review"].tap()
+        let item = app.buttons["brain-review-item-A7100000-0000-4000-8000-000000000067"]
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.exists)
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 5))
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+    }
+
     func testDailyLogReminderSettingIsAvailable() {
         let app = XCUIApplication()
         app.launchArguments = ["-UseInMemoryStore"]
