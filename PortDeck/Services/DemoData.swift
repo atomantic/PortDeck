@@ -4,6 +4,16 @@ import SwiftData
 enum DemoMode {
     static let launchArgument = "-demo-data"
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains(launchArgument) }
+
+    /// UI-test only: each refresh returns new data so a pull can be observed. Off by default.
+    static let refreshChangesArgument = "-demo-refresh-changes"
+    static var refreshChangesEnabled: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains(refreshChangesArgument)
+        #else
+        false
+        #endif
+    }
 }
 
 @MainActor
@@ -98,7 +108,8 @@ enum DemoFixtures {
 
 actor DemoHTTPTransport: HTTPTransport {
     // Sample edits belong to this demo session and must disappear on exit.
-    private let queues = OperatorDemo()
+    private let queues = OperatorDemo(refreshChanges: DemoMode.refreshChangesEnabled)
+    private var healthChecks: [String: Int] = [:]
     private let brain = BrainDemo()
     private let practiceMedia = PracticeMediaDemo()
     #if DEBUG
@@ -133,7 +144,11 @@ actor DemoHTTPTransport: HTTPTransport {
             ?? practiceMedia.response(for: request) { return reply }
         if method == "POST", path == "/api/auth/login" { return (200, #"{"authenticated":true}"#) }
         if method == "POST", path == "/api/auth/logout" { return (200, #"{"ok":true}"#) }
-        if method == "GET", path == "/api/system/health" { return (200, healthBody(for: request.url?.host)) }
+        if method == "GET", path == "/api/system/health" {
+            let host = request.url?.host ?? ""
+            healthChecks[host, default: 0] += 1
+            return (200, healthBody(for: request.url?.host, check: healthChecks[host, default: 0]))
+        }
         if method == "GET", path == "/api/instances" { return (200, topologyBody) }
         if method == "GET", path == "/api/instances/assignable" {
             return (200, assignableBody(for: request.url?.host))
@@ -232,14 +247,16 @@ actor DemoHTTPTransport: HTTPTransport {
         return JSONValue.object(["ok": .bool(true), "result": .object(payload)]).compactJSON
     }
 
-    private func healthBody(for host: String?) -> String {
+    /// With `-demo-refresh-changes`, each health check reports a new version so a refresh is observable.
+    private func healthBody(for host: String?, check: Int) -> String {
+        let version = DemoMode.refreshChangesEnabled ? "1.8.\(check)" : "1.8.0"
         switch host {
         case "home-lab.demo.ts.net":
-            return #"{"status":"ok","version":"1.8.0","hostname":"home-lab","instanceId":"portos-home","name":"Home Lab","authRequired":false,"scheme":"https"}"#
+            return #"{"status":"ok","version":"\#(version)","hostname":"home-lab","instanceId":"portos-home","name":"Home Lab","authRequired":false,"scheme":"https"}"#
         case "field-kit.demo.ts.net":
-            return #"{"status":"ok","version":"1.8.0","hostname":"field-kit","instanceId":"portos-field","name":"Field Kit","authRequired":false,"scheme":"https"}"#
+            return #"{"status":"ok","version":"\#(version)","hostname":"field-kit","instanceId":"portos-field","name":"Field Kit","authRequired":false,"scheme":"https"}"#
         default:
-            return #"{"status":"ok","version":"1.8.0","hostname":"atlas-studio","instanceId":"portos-atlas","name":"Atlas Studio","authRequired":false,"scheme":"https"}"#
+            return #"{"status":"ok","version":"\#(version)","hostname":"atlas-studio","instanceId":"portos-atlas","name":"Atlas Studio","authRequired":false,"scheme":"https"}"#
         }
     }
 

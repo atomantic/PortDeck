@@ -2,6 +2,13 @@ import Foundation
 
 /// Fixture state is private to the offline transport and independent for each demo host.
 struct OperatorDemo: Sendable {
+    /// When true, every task list load after the first gains a row, so a refresh is observable.
+    let refreshChanges: Bool
+
+    init(refreshChanges: Bool = false) {
+        self.refreshChanges = refreshChanges
+    }
+
     private final class State: @unchecked Sendable {
         struct TaskFixture {
             let description: String
@@ -26,6 +33,7 @@ struct OperatorDemo: Sendable {
             var snoozed: [String: String] = [:]
             var sawExpiredCursor = false
             var staleItemRemoved = false
+            var taskListLoads = 0
         }
 
         let lock = NSLock()
@@ -67,6 +75,7 @@ struct OperatorDemo: Sendable {
         let tasksPath = "/api/cos/tasks"
         let sharedID = "demo-task-shared"
         let missingID = "demo-task-missing"
+        let refreshedID = "demo-task-refreshed"
         let sample = sharedTask(on: host, id: sharedID)
         if method == "POST", path == tasksPath {
             guard let description = params["description"], !description.contains("[demo error]") else { return nil }
@@ -83,6 +92,10 @@ struct OperatorDemo: Sendable {
             "metadata": ["completedAt": "2026-10-12T09:00:00.000Z"]
         ]
         if method == "GET", path == tasksPath + "/user" {
+            fixtures.taskListLoads += 1
+            let refreshed: [[String: Any]] = refreshChanges && fixtures.taskListLoads > 1
+                ? [["id": "demo-task-refreshed", "description": "Pulled task from the refreshed queue", "status": "pending"]]
+                : []
             let created = fixtures.createdTasks.keys.sorted().compactMap { id in fixtures.createdTasks[id]?.row(id: id) }
             let finished = created.filter { $0["status"] as? String == "completed" }.reversed().map { row in
                 var row = row
@@ -91,7 +104,7 @@ struct OperatorDemo: Sendable {
             }
             let recent = finished + [archived]
             return json(200, [
-                "tasks": [sample] + created.filter { $0["status"] as? String != "completed" },
+                "tasks": [sample] + created.filter { $0["status"] as? String != "completed" } + refreshed,
                 "recentCompleted": recent,
                 "completedCount": recent.count + 1
             ])

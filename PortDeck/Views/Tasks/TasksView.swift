@@ -55,7 +55,7 @@ struct TasksView: View {
             .task(id: historyRefreshKey) {
                 if historyRefreshKey.isVisible { await refreshHistory() }
             }
-            .refreshable { await refreshHistory() }
+            .refreshable { await Task { await refreshHistory() }.value }
         }
     }
 
