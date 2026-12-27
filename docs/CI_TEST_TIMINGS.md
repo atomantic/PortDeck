@@ -3,12 +3,12 @@
 CI builds all scheme test products once with `build-for-testing`, ad hoc signing
 (`CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO`) and the
 existing app entitlements. `test-without-building` reuses those products for the
-entire unit target and the same four UI smoke tests. No test assertion,
+entire unit target and the listed UI smoke tests (`UI_TESTS` in `scripts/run_ci_tests.py`). No test assertion,
 entitlement, skip behavior or app security policy changes. Serial test execution
 avoids extra simulator clones for these short suites.
 
 The result gate rejects any failed or skipped test, requires at least one passed
-test, and requires explicit `Passed` results for all four UI contracts. The unit
+test, and requires explicit `Passed` results for every listed UI contract. The unit
 target always runs in full, so a skipped or failed native keychain test fails the
 job without being listed by name. It also preserves #37's failure gate for the raw
 `During recovery, parent directory path reported as missing` diagnostic; the

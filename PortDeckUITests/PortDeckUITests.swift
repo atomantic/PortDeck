@@ -199,18 +199,20 @@ final class PortDeckUITests: XCTestCase {
 
     func testPullToRefreshKeepsNeedsReviewSheetOpen() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo-data"]
+        app.launchArguments = ["-demo-data", "-demo-refresh-changes"]
         app.launch()
         app.tabBars.buttons["Capture"].tap()
         app.buttons["brain-needs-review"].tap()
         let item = app.buttons["brain-review-item-A7100000-0000-4000-8000-000000000067"]
         XCTAssertTrue(item.waitForExistence(timeout: 8))
+        let pulled = app.buttons["brain-review-item-A7100000-0000-4000-8000-000000000069"]
+        XCTAssertFalse(pulled.exists)
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.exists)
         list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
             .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
         XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 5))
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        XCTAssertTrue(pulled.waitForExistence(timeout: 5))
     }
 
     @MainActor

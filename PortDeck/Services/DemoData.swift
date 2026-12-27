@@ -110,7 +110,7 @@ actor DemoHTTPTransport: HTTPTransport {
     // Sample edits belong to this demo session and must disappear on exit.
     private let queues = OperatorDemo(refreshChanges: DemoMode.refreshChangesEnabled)
     private var healthChecks: [String: Int] = [:]
-    private let brain = BrainDemo()
+    private let brain = BrainDemo(refreshChanges: DemoMode.refreshChangesEnabled)
     private let practiceMedia = PracticeMediaDemo()
     #if DEBUG
     private var showEmptyManifest = false
