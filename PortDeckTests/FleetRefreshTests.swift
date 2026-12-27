@@ -18,8 +18,10 @@ final class FleetRefreshTests: XCTestCase {
         await transport.release()
         await task.value
 
-        let requests = await transport.topologyCount
+        let requests = await transport.accessCount
         XCTAssertEqual(requests, instances.count)
+        let federationReads = await transport.topologyCount
+        XCTAssertEqual(federationReads, 0, "Fleet must not download federation details")
         XCTAssertTrue(refresh.checking.isEmpty)
         XCTAssertTrue(instances.allSatisfy { $0.remoteName == "Discovered" && $0.connectionState == .online })
     }
@@ -67,10 +69,62 @@ final class FleetRefreshTests: XCTestCase {
         await transport.release()
         await task.value
 
-        let requests = await transport.topologyCount
+        let requests = await transport.accessCount
         XCTAssertEqual(requests, 0)
         XCTAssertEqual(moved.remoteName, "Original")
         XCTAssertEqual(edited.connectionState, .offline)
+    }
+
+    func testFleetCheckRequestsAssignableInsteadOfFederationDetails() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        let transport = ScriptedTransport { request in
+            switch request.url?.path {
+            case "/api/system/health": .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
+            case "/api/instances/assignable": .init(body: #"{"instances":[]}"#)
+            default: .init(status: 500, body: #"{"message":"unexpected"}"#)
+            }
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable"])
+        XCTAssertEqual(instance.connectionState, .online)
+    }
+
+    func testFleetCheckFallsBackToTopologyWhenAssignableIsMissing() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        let transport = ScriptedTransport { request in
+            switch request.url?.path {
+            case "/api/system/health": .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
+            case "/api/instances/assignable": .init(status: 404, body: #"{"message":"Not found"}"#)
+            case "/api/instances": .init(body: #"{"self":null,"peers":[]}"#)
+            default: .init(status: 500)
+            }
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable", "/api/instances"])
+        XCTAssertEqual(instance.connectionState, .online)
+        XCTAssertNil(instance.lastError)
+    }
+
+    func testFleetCheckDoesNotFallBackForOtherAssignableErrors() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        let transport = ScriptedTransport { request in
+            if request.url?.path == "/api/system/health" {
+                return .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
+            }
+            return .init(status: 500, body: #"{"message":"boom"}"#)
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable"])
+        XCTAssertNotNil(instance.lastError)
     }
 
     func testTopologyAuthenticationChallengeUpgradesUnreportedAuthRequirement() async throws {
@@ -84,6 +138,8 @@ final class FleetRefreshTests: XCTestCase {
         }
         await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
 
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable"])
         XCTAssertEqual(instance.remoteName, "Discovered")
         XCTAssertTrue(instance.authRequired)
         XCTAssertEqual(instance.connectionState, .needsPassword)
@@ -100,6 +156,8 @@ final class FleetRefreshTests: XCTestCase {
             let transport = refusedTopologyTransport(status: refusal.status, code: refusal.code, message: refusal.message)
             await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
 
+            let paths = await transport.requests.map { $0.url?.path }
+            XCTAssertEqual(paths, ["/api/system/health", "/api/instances/assignable"], "status \(refusal.status)")
             XCTAssertEqual(instance.connectionState, .online, "status \(refusal.status)")
             let error = try XCTUnwrap(instance.lastError, "status \(refusal.status)")
             XCTAssertTrue(error.contains(refusal.message), "status \(refusal.status): \(error)")
@@ -117,7 +175,7 @@ final class FleetRefreshTests: XCTestCase {
             if request.url?.path == "/api/system/health" {
                 return .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#)
             }
-            return .init(body: #"{"peers":[]}"#)
+            return .init(body: #"{"instances":[]}"#)
         }
         await FleetRefresh().run([instance], api: PortOSAPIClient(transport: recovered), credentials: DemoCredentialStore())
 
@@ -158,6 +216,7 @@ private actor DiscoveryGate: HTTPTransport {
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var released = false
     private(set) var discoveryCount = 0
+    private(set) var accessCount = 0
     private(set) var topologyCount = 0
 
     init(ready: XCTestExpectation, batchSize: Int) {
@@ -179,9 +238,12 @@ private actor DiscoveryGate: HTTPTransport {
             if discoveryCount == batchSize { ready.fulfill() }
             if !released { await withCheckedContinuation { waiting.append($0) } }
             body = #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":false}"#
+        } else if url.path == "/api/instances/assignable" {
+            accessCount += 1
+            body = #"{"instances":[]}"#
         } else {
             topologyCount += 1
-            body = #"{"peers":[]}"#
+            body = #"{"self":null,"peers":[]}"#
         }
         return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
