@@ -23,7 +23,9 @@ enum CaptureDestination: String, CaseIterable, Identifiable {
 final class AppState {
     var selectedTab: AppTab = .fleet
     var captureDestination: CaptureDestination = .brain
-    var dailyLogCaptureDate = Date()
+    private(set) var dailyLogCaptureDate = Date()
+    /// True only while the user has picked a log date; otherwise the date follows today.
+    private(set) var dailyLogCaptureDateIsUserChosen = false
     var postPracticeReminderDestination: PostPracticeReminderDestination?
     private(set) var dailyLogReminderEnabled: Bool
     private(set) var dailyLogReminderMinutes: Int
@@ -181,8 +183,27 @@ final class AppState {
         postPracticeReminderDestination = destination
     }
 
-    func openDailyLogCapture() {
-        dailyLogCaptureDate = Date()
+    func chooseDailyLogCaptureDate(_ date: Date) {
+        dailyLogCaptureDate = date
+        dailyLogCaptureDateIsUserChosen = true
+    }
+
+    /// Moves an untouched Daily Log date to today. Call on activation and at day change.
+    func followTodayForDailyLogCapture(now: Date = Date(), calendar: Calendar = .current) {
+        guard !dailyLogCaptureDateIsUserChosen,
+              !calendar.isDate(dailyLogCaptureDate, inSameDayAs: now) else { return }
+        dailyLogCaptureDate = now
+    }
+
+    /// A successful send ends the user's date choice; the date follows today again.
+    func dailyLogEntrySent(now: Date = Date()) {
+        dailyLogCaptureDateIsUserChosen = false
+        dailyLogCaptureDate = now
+    }
+
+    func openDailyLogCapture(now: Date = Date()) {
+        dailyLogCaptureDateIsUserChosen = false
+        dailyLogCaptureDate = now
         captureDestination = .dailyLog
         selectedTab = .capture
     }
