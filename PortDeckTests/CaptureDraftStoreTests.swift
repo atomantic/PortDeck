@@ -38,7 +38,6 @@ final class CaptureDraftStoreTests: XCTestCase {
         composer.text = "Discard me"
         composer.saveDraft()
         composer.text = "  \n"
-        composer.saveDraft()
         XCTAssertNil(try store.load())
     }
 

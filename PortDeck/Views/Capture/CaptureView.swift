@@ -61,7 +61,8 @@ struct CaptureView: View {
                     dictation.stop()
                 }
                 if phase == .active { restoreDraft() }
-                if phase == .background { composer.saveDraft() }
+                // Inactive too: a kill from the app switcher may skip background.
+                if phase != .active { composer.saveDraft() }
             }
             .onAppear { restoreDraft() }
             // A hidden tab may not observe the scene entering the background.

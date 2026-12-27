@@ -28,6 +28,8 @@ final class CaptureComposerModel {
         didSet {
             if text != oldValue { ownership.draftDidChange() }
             if text.isEmpty { mayHaveBeenSent = false }
+            // Sent or cleared text is removed now, not at the next background save.
+            if text != oldValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try? writeDraft() }
         }
     }
     var transcript = "" {
