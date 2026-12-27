@@ -214,7 +214,7 @@ struct PortOSAPIClient: Sendable {
     static let defaultTimeout: TimeInterval = 15
     /// For routes that answer only when the work is done. Just over PortOS's 5-minute
     /// provider default, so PortOS can report its own timeout first. The Tailcat
-    /// proxy's `ResponseHeaderTimeout` must not be shorter.
+    /// proxy's `ResponseHeaderTimeout` must stay longer.
     static let longRunningTimeout: TimeInterval = 330
 
     private let transport: any HTTPTransport

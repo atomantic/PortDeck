@@ -29,8 +29,9 @@ const authHeader = "X-PortDeck-Tunnel"
 const authCookie = "PortDeckTunnel"
 
 // Some PortOS routes answer only when the work is done. The app sets the shorter
-// per-request limits, so this must not be below its longest one (330 seconds).
-const responseHeaderTimeout = 330 * time.Second
+// per-request limits, so this stays above its longest one (330 seconds): the app
+// must time out first, to report that the work may still be running.
+const responseHeaderTimeout = 345 * time.Second
 
 var errAddress = errors.New("Use the full, PSK-protected Tailcat address copied privately from PortOS")
 

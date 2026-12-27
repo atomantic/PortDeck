@@ -89,7 +89,7 @@ func proxyRequest(t *testing.T, tunnel *Tunnel, path string, configure func(*htt
 
 func TestProxyWaitsForLongRunningResponses(t *testing.T) {
 	tunnel, _ := testProxy(t, http.NotFoundHandler())
-	if tunnel.transport.ResponseHeaderTimeout < 330*time.Second {
+	if tunnel.transport.ResponseHeaderTimeout <= 330*time.Second {
 		t.Fatal("proxy gives up before the app's long-running request timeout")
 	}
 }

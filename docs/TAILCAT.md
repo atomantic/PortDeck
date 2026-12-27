@@ -73,7 +73,7 @@ flowchart LR
   own credential before forwarding, and refuses cross-origin redirects.
 - The app owns request time limits: 15 seconds, or 330 seconds for Quick Actions
   and peer sync, which PortOS answers only when the work is done. The proxy waits
-  330 seconds for response headers; its 15-second dial and TLS limits still catch
+  longer, 345 seconds, for response headers; its 15-second dial and TLS limits still catch
   an unreachable ingress.
 - API requests disable localhost cookie handling because cookies are not
   port-scoped. Each remote-desktop viewer instead uses its own non-persistent
