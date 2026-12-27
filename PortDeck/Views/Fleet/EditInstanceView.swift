@@ -91,17 +91,22 @@ struct EditInstanceView: View {
                 throw TailcatError.invalidEndpoint
             }
             let health = try await appState.api.discover(baseURL: baseURL)
-            let requiresPassword = health.authRequiredWasReported
+            var requiresPassword = health.authRequiredWasReported
                 ? health.authRequired : (instance.authRequired || needsPassword)
             if instance.usesTailcat && !requiresPassword { throw TailcatError.passwordRequired }
             if requiresPassword && password.isEmpty {
                 needsPassword = true
                 throw PortOSAPIError.authenticationRequired
             }
-            sentPassword = requiresPassword ? password : nil
             if !requiresPassword && !health.authRequiredWasReported {
-                _ = try await appState.api.topology(baseURL: baseURL, password: nil)
+                do {
+                    _ = try await appState.api.topology(baseURL: baseURL, password: nil)
+                } catch PortOSAPIError.authenticationRequired where !password.isEmpty {
+                    // The login below tries the entered password.
+                    requiresPassword = true
+                }
             }
+            sentPassword = requiresPassword ? password : nil
             // A session belongs to one endpoint and password. Saving ends the old one
             // (best-effort logout); the login below validates the password and opens
             // the replacement that the rename and later requests use.

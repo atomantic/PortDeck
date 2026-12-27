@@ -235,13 +235,24 @@ class MarkerTests(DiffFixture):
 
     def marker(self, **changes):
         artifact = {"name": self.name, "expired": False,
-                    "workflow_run": {"repository_id": 1, "head_repository_id": 1}}
+                    "workflow_run": {"id": 7, "repository_id": 1,
+                                     "head_repository_id": 1}}
         artifact.update(changes)
         return artifact
 
-    def respond(self, *artifacts):
-        self.gh_api.return_value = json.dumps(
-            {"total_count": len(artifacts), "artifacts": list(artifacts)}).encode()
+    def respond(self, *artifacts, path=".github/workflows/ci.yml",
+                event="pull_request", conclusion="success"):
+        listing = {"total_count": len(artifacts), "artifacts": list(artifacts)}
+        run = {"path": path, "event": event}
+        jobs = {"jobs": [{"name": "Native iOS build and tests",
+                          "conclusion": conclusion}]}
+
+        def api(url):
+            if "/artifacts?" in url:
+                return json.dumps(listing).encode()
+            return json.dumps(jobs if "/jobs?" in url else run).encode()
+
+        self.gh_api.side_effect = api
 
     def assert_native_runs(self):
         self.assertEqual(self.classify("push", self.base, self.head),
@@ -251,8 +262,23 @@ class MarkerTests(DiffFixture):
         self.respond(self.marker(expired=True), self.marker())
         self.assertEqual(self.classify("push", self.base, self.head),
                          ["native_required=false", "app_changed=true"])
-        self.gh_api.assert_called_once_with(
-            f"repos/owner/repo/actions/artifacts?name={self.name}&per_page=100")
+        self.assertEqual([call.args[0] for call in self.gh_api.call_args_list], [
+            f"repos/owner/repo/actions/artifacts?name={self.name}&per_page=100",
+            "repos/owner/repo/actions/runs/7",
+            "repos/owner/repo/actions/runs/7/jobs?filter=latest&per_page=100",
+        ])
+
+    def test_marker_without_a_successful_ci_run_runs_native(self):
+        for changes in ({"path": ".github/workflows/other.yml"}, {"event": "push"},
+                        {"conclusion": None}, {"conclusion": "cancelled"},
+                        {"conclusion": "failure"}):
+            with self.subTest(changes=changes):
+                self.respond(self.marker(), **changes)
+                self.assert_native_runs()
+
+    def test_job_name_and_workflow_path_match_the_workflow(self):
+        self.assertIn("\n    name: Native iOS build and tests\n", WORKFLOW.read_text())
+        self.assertEqual(WORKFLOW.name, "ci.yml")
 
     def test_marker_follows_the_tree_not_the_commit(self):
         self.git("commit", "--amend", "-m", "merged")

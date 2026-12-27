@@ -224,6 +224,7 @@ tested. A push to `main`, `testflight` or `release/**` whose tree has such a
 marker skips the native job and still deploys. Merging a pull request that was
 tested against an older base produces a different tree (unless the files happen
 to match), so the tests run again. They also run when the marker is expired or
-was uploaded from a fork, or when the lookup fails. The marker does not cover
+was uploaded from a fork, when the run that uploaded it is not a pull request
+run of this workflow with a successful native job, or when the lookup fails. The marker does not cover
 anything outside the tree, such as a newer runner image or a changed repository
 variable; run the workflow by hand to test those.

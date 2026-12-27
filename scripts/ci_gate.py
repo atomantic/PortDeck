@@ -22,6 +22,9 @@ NON_APP_FILES = {
 }
 NON_APP_MARKDOWN_TREES = (b".claude/", b"docs/")
 DIFF = ("diff", "--raw", "--no-renames", "-z")
+# Must match the workflow file and its native job's display name.
+CI_WORKFLOW = ".github/workflows/ci.yml"
+NATIVE_JOB = "Native iOS build and tests"
 
 
 def git(*args):
@@ -98,6 +101,20 @@ def trusted_marker(artifact, name):
     return type(repository) is int and run.get("head_repository_id") == repository
 
 
+def proven_by_run(repository, artifact):
+    """The marker's name alone proves nothing: any workflow can upload it, and
+    it exists before its job has finished. Require this repository's pull
+    request run of the CI workflow with a successful native job.
+    """
+    run = f"repos/{repository}/actions/runs/{int(artifact['workflow_run']['id'])}"
+    info = json.loads(gh_api(run))
+    if info.get("path") != CI_WORKFLOW or info.get("event") != "pull_request":
+        return False
+    jobs = json.loads(gh_api(f"{run}/jobs?filter=latest&per_page=100"))["jobs"]
+    return any(job.get("name") == NATIVE_JOB and job.get("conclusion") == "success"
+               for job in jobs)
+
+
 def already_tested(head):
     """Whether a passing pull request run left a marker for exactly the pushed
     tree. Any doubt, including any failure to find out, means no.
@@ -112,7 +129,8 @@ def already_tested(head):
         name = "native-ok-" + tree
         listing = json.loads(gh_api(
             f"repos/{repository}/actions/artifacts?name={name}&per_page=100"))
-        found = any(trusted_marker(item, name) for item in listing["artifacts"])
+        found = any(trusted_marker(item, name) and proven_by_run(repository, item)
+                    for item in listing["artifacts"])
     except Exception as error:  # Fail closed: run the native job instead.
         print(f"Marker lookup failed, running native validation: {error!r}",
               file=sys.stderr)
