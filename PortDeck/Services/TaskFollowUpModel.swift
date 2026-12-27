@@ -56,7 +56,7 @@ struct TaskListRow: Decodable, Identifiable, Sendable {
     let id: String
     var status: String?
     let description: String?
-    /// ISO 8601 UTC, so string order is time order.
+    /// PortOS writes `toISOString()`, so string order is time order.
     let completedAt: String?
 
     var isFinished: Bool { status == "completed" }
@@ -166,8 +166,10 @@ final class TaskFollowUpModel {
                 let page = try await api.completedUserTasks(cursor: nextCursor, baseURL: baseURL, password: password)
                 try Task.checkCancellation()
                 guard requestID == id, instance.route == route else { return }
-                var shown = Set((openTasks + finishedTasks).map(\.id))
+                var shown = Set(finishedTasks.map(\.id))
                 let older = page.items.filter { shown.insert($0.id).inserted }
+                // A task can finish after the first load; it moves out of Open.
+                openTasks.removeAll { shown.contains($0.id) }
                 finishedTasks = Self.newestFirst(finishedTasks + older)
                 nextCursor = page.nextCursor
                 canLoadMore = nextCursor != nil

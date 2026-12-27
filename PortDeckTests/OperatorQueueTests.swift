@@ -12,7 +12,7 @@ final class OperatorQueueTests: XCTestCase {
             case ("/api/cos/tasks", 1):
                 return (200, #"{"items":[{"id":"just-done","status":"completed","metadata":{"completedAt":"2026-10-24T12:00:00.000Z"}},{"id":"old-1","status":"completed","metadata":{"completedAt":"2026-10-02T12:00:00.000Z"}}],"nextCursor":"old-1"}"#)
             case ("/api/cos/tasks", _):
-                return (200, #"{"items":[{"id":"old-2","status":"completed","metadata":{"completedAt":"2026-10-10T12:00:00.000Z"}}],"nextCursor":null}"#)
+                return (200, #"{"items":[{"id":"old-2","status":"completed","metadata":{"completedAt":"2026-10-10T12:00:00.000Z"}},{"id":"open-a","status":"completed","metadata":{"completedAt":"2026-10-25T12:00:00.000Z"}}],"nextCursor":null}"#)
             case ("/api/cos/tasks/task-20", 3):
                 return (200, #"{"task":{"id":"task-20","status":"pending","metadata":{"targetInstanceId":"peer-1"}},"source":"user"}"#)
             case ("/api/cos/tasks/task-20", _):
@@ -36,7 +36,8 @@ final class OperatorQueueTests: XCTestCase {
         XCTAssertEqual(model.finishedTasks.map(\.id), ["just-done", "done-earlier", "old-1"])
         XCTAssertTrue(model.canLoadMore)
         await model.load(for: instance, more: true, api: api, credentials: credentials)
-        XCTAssertEqual(model.finishedTasks.map(\.id), ["just-done", "done-earlier", "old-2", "old-1"])
+        XCTAssertEqual(model.finishedTasks.map(\.id), ["open-a", "just-done", "done-earlier", "old-2", "old-1"])
+        XCTAssertEqual(model.openTasks.map(\.id), ["open-b"])
         XCTAssertFalse(model.canLoadMore)
 
         let baseURL = try XCTUnwrap(instance.baseURL)
