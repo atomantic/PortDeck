@@ -42,36 +42,7 @@ done
 
 discover_device() {
     local kind="$1"
-    xcrun simctl list devices available -j | python3 -c '
-import json, sys
-
-kind = sys.argv[1]
-data = json.load(sys.stdin)
-if kind == "iphone":
-    preferred = ["iPhone 17 Pro Max", "iPhone 16 Pro Max", "iPhone 15 Pro Max"]
-    folder = "iphone_6.9"
-    method = "testCaptureIPhoneScreenshots"
-else:
-    preferred = ["iPad Pro 13-inch (M5)", "iPad Pro 13-inch (M4)", "iPad Pro (12.9-inch) (6th generation)"]
-    folder = "ipad_13"
-    method = "testCaptureIPadScreenshots"
-
-candidates = []
-for runtime, devices in data.get("devices", {}).items():
-    if "iOS" not in runtime:
-        continue
-    os_version = runtime.replace("com.apple.CoreSimulator.SimRuntime.iOS-", "").replace("-", ".")
-    for device in devices:
-        if device.get("isAvailable"):
-            candidates.append((device.get("name", ""), device.get("udid", ""), os_version))
-
-for preferred_name in preferred:
-    for name, udid, os_version in candidates:
-        if name == preferred_name:
-            print("|".join([udid, name, os_version, folder, method]))
-            raise SystemExit(0)
-raise SystemExit(1)
-' "$kind"
+    xcrun simctl list devices available -j | python3 "$PROJECT_DIR/scripts/select_screenshot_device.py" "$kind"
 }
 
 DEVICES=()
@@ -84,7 +55,7 @@ if $CAPTURE_IPHONE; then
 fi
 if $CAPTURE_IPAD; then
     IPAD_SPEC="$(discover_device ipad)" || {
-        echo "❌ No 13-inch iPad Pro simulator is installed."
+        echo "❌ No 13-inch iPad or 12.9-inch iPad Pro simulator is installed."
         exit 1
     }
     DEVICES+=("$IPAD_SPEC")

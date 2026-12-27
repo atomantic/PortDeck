@@ -60,6 +60,7 @@ class ScreenshotCaptureTests(unittest.TestCase):
                                 str(self.project / "fallback-config.json"))
         (self.project / "take_screenshots.sh").write_text(script)
         shutil.copy(ROOT / "scripts/publish_screenshot_capture.py", self.project / "scripts")
+        shutil.copy(ROOT / "scripts/select_screenshot_device.py", self.project / "scripts")
         # Native compilation is outside this screenshot publication contract.
         bridge = self.project / "scripts/build_tailcat_bridge.sh"
         bridge.write_text("#!/bin/bash\nexit 0\n")
@@ -183,6 +184,54 @@ class ScreenshotCaptureTests(unittest.TestCase):
                 publisher.publish_capture(capture, self.project / "screenshots", DEVICES[0])
         shutil.rmtree(capture)
         self.assertEqual(self.snapshot(), previous)
+
+
+def simulator_list(*devices):
+    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+    return {"devices": {runtime: [
+        {"name": name, "udid": name.replace(" ", "-"), "isAvailable": True}
+        for name in devices]}}
+
+
+class DeviceSelectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.selector = load_module("selector", ROOT / "scripts/select_screenshot_device.py")
+
+    def chosen(self, kind, *devices):
+        spec = self.selector.select(simulator_list(*devices), kind)
+        return None if spec is None else spec.split("|")[1]
+
+    def test_iphone_pro_max_prefers_highest_generation(self):
+        self.assertEqual(self.chosen("iphone", "iPhone 17 Pro Max", "iPhone 18 Pro Max",
+                                     "iPhone 16 Pro Max", "iPhone 18 Pro"),
+                         "iPhone 18 Pro Max")
+
+    def test_iphone_pro_max_accepts_any_future_generation(self):
+        self.assertEqual(self.chosen("iphone", "iPhone 15 Pro Max", "iPhone 19 Pro Max"),
+                         "iPhone 19 Pro Max")
+
+    def test_iphone_without_pro_max_is_rejected(self):
+        self.assertIsNone(self.chosen("iphone", "iPhone 18 Pro", "iPhone 17 Air"))
+
+    def test_ipad_prefers_13_inch_pro_then_13_inch_air_then_12_9_pro(self):
+        self.assertEqual(self.chosen("ipad", "iPad Pro (12.9-inch) (6th generation)",
+                                     "iPad Air 13-inch (M4)", "iPad Pro 13-inch (M5)"),
+                         "iPad Pro 13-inch (M5)")
+        self.assertEqual(self.chosen("ipad", "iPad Pro (12.9-inch) (6th generation)",
+                                     "iPad Air 13-inch (M4)", "iPad Air 11-inch (M4)"),
+                         "iPad Air 13-inch (M4)")
+        self.assertEqual(self.chosen("ipad", "iPad Pro (12.9-inch) (6th generation)",
+                                     "iPad Air 11-inch (M4)"),
+                         "iPad Pro (12.9-inch) (6th generation)")
+
+    def test_ipad_without_supported_size_is_rejected(self):
+        self.assertIsNone(self.chosen("ipad", "iPad mini (A20 Pro)", "iPad Air 11-inch (M4)"))
+
+    def test_unavailable_devices_are_ignored(self):
+        data = simulator_list("iPhone 18 Pro Max")
+        data["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][0]["isAvailable"] = False
+        self.assertIsNone(self.selector.select(data, "iphone"))
 
 
 if __name__ == "__main__":
