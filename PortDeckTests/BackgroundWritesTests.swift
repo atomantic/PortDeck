@@ -65,6 +65,55 @@ final class BackgroundWritesTests: XCTestCase {
         XCTAssertEqual(system.released, 1)
     }
 
+    func testReturningAfterTheLastWriteStillDropsAnActionThatHasNotStarted() async {
+        let system = BackgroundTaskSpy()
+        let writes = system.makeWrites()
+        writes.begin()
+        writes.runWhenIdle { XCTFail("ran after the app returned") }
+
+        writes.end()
+        writes.cancelIdleAction()
+
+        await settle()
+        XCTAssertEqual(system.released, 1)
+    }
+
+    func testAWriteStartedWhileTheActionRunsKeepsTheSameBackgroundTask() async {
+        let system = BackgroundTaskSpy()
+        let writes = system.makeWrites()
+        let gate = Gate()
+        writes.begin()
+        writes.runWhenIdle { await gate.wait() }
+        writes.end()
+        await fulfillment(of: [gate.reached], timeout: 1)
+
+        writes.begin()
+        gate.open()
+        await settle()
+
+        XCTAssertEqual(system.acquired, 1)
+        XCTAssertEqual(system.released, 0)
+        writes.end()
+        XCTAssertEqual(system.released, 1)
+    }
+
+    func testRunningOutOfTimeWhileTheActionRunsEndsTheBackgroundTaskAtOnce() async throws {
+        let system = BackgroundTaskSpy()
+        let writes = system.makeWrites()
+        let gate = Gate()
+        writes.begin()
+        writes.runWhenIdle { await gate.wait() }
+        writes.end()
+        await fulfillment(of: [gate.reached], timeout: 1)
+
+        try system.expire()
+
+        XCTAssertEqual(system.released, 1)
+        gate.open()
+        await settle()
+        XCTAssertEqual(system.released, 1)
+    }
+
     func testLeavingAgainAfterTimeRanOutAsksForANewBackgroundTask() async throws {
         let system = BackgroundTaskSpy()
         let writes = system.makeWrites()
@@ -147,6 +196,25 @@ final class BackgroundWritesTests: XCTestCase {
     /// Lets already queued main-actor work run, to show that nothing else happens.
     private func settle() async {
         for _ in 0..<20 { await Task.yield() }
+    }
+}
+
+/// Keeps an idle action running until the test opens it.
+@MainActor
+private final class Gate {
+    let reached = XCTestExpectation(description: "idle action started")
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        await withCheckedContinuation {
+            continuation = $0
+            reached.fulfill()
+        }
+    }
+
+    func open() {
+        continuation?.resume()
+        continuation = nil
     }
 }
 

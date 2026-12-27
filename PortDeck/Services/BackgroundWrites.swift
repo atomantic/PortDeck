@@ -39,14 +39,15 @@ final class BackgroundWrites {
         idleAction = action
         // Writes can outlast an earlier background task. iOS may grant another.
         if running > 0 { hold() }
-        if release == nil { finish() }
+        if running == 0 || release == nil { finish() }
     }
 
-    /// Drops an action that is still waiting, because the app is no longer in the background.
+    /// Drops an action that has not started, because the app is no longer in the background.
     func cancelIdleAction() {
         idleAction = nil
     }
 
+    /// There is never more than one background task, so an expiration is always its own.
     private func hold() {
         guard release == nil else { return }
         release = acquire { [weak self] in self?.expire() }
@@ -55,25 +56,29 @@ final class BackgroundWrites {
     /// iOS kills an app that keeps an expired task, so this ends it without waiting
     /// for the action. An app suspended before the action finishes completes it on return.
     private func expire() {
-        if let action = idleAction {
-            idleAction = nil
-            Task { await action() }
-        }
-        finish()
+        if idleAction != nil { Task { await runIdleAction() } }
+        endBackgroundTask()
     }
 
     private func finish() {
-        let release = release
-        self.release = nil
-        guard let action = idleAction else {
-            release?()
-            return
-        }
-        idleAction = nil
+        guard idleAction != nil else { return endBackgroundTask() }
         Task {
-            await action()
-            release?()
+            await runIdleAction()
+            // A write that started in the meantime still needs the task.
+            if running == 0 { endBackgroundTask() }
         }
+    }
+
+    /// Reads the action only when it starts, so returning to the app can still drop it.
+    private func runIdleAction() async {
+        guard let action = idleAction else { return }
+        idleAction = nil
+        await action()
+    }
+
+    private func endBackgroundTask() {
+        release?()
+        release = nil
     }
 
     @Sendable private static func systemBackgroundTask(expired: @escaping @MainActor () -> Void) -> Release? {
