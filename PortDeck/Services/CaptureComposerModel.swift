@@ -25,7 +25,12 @@ final class CaptureComposerModel {
     }
 
     var text = DemoMode.isEnabled ? DemoData.captureText : "" {
-        didSet { if text != oldValue { ownership.draftDidChange() } }
+        didSet {
+            if text != oldValue { ownership.draftDidChange() }
+            if text.isEmpty { mayHaveBeenSent = false }
+            // Sent or cleared text is removed now, not at the next background save.
+            if text != oldValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try? writeDraft() }
+        }
     }
     var transcript = "" {
         didSet { if transcript != oldValue { ownership.draftDidChange() } }
@@ -40,6 +45,56 @@ final class CaptureComposerModel {
     private var ownership = ComposerSubmissionOwnership()
     var isSubmitting: Bool { ownership.isSubmitting }
     private(set) var message: (String, InlineMessage.Kind)?
+    private var draftStore: CaptureDraftStore?
+    // Set once the stored item has been read or replaced. Until then an empty
+    // editor must not delete a draft that has not been restored yet.
+    private var ownsStoredDraft = false
+    private var mayHaveBeenSent = false
+
+    /// Restores the stored draft into an empty editor and returns its destination.
+    /// A nil store (demo and in-memory launches) disables persistence. A failed
+    /// read is retried on the next call.
+    func restoreDraft(from store: CaptureDraftStore?) -> CaptureDestination? {
+        draftStore = store
+        guard !ownsStoredDraft, let store else { return nil }
+        do {
+            let draft = try store.load()
+            ownsStoredDraft = true
+            guard let draft, text.isEmpty else { return nil }
+            text = draft.text
+            usedDictation = draft.usedDictation
+            mayHaveBeenSent = draft.sendInProgress
+            if mayHaveBeenSent {
+                message = ("This draft may already have been sent. Check PortOS before sending it again.", .info)
+            }
+            return draft.destination
+        } catch {
+            return nil
+        }
+    }
+
+    func saveDraft() {
+        do {
+            try writeDraft()
+        } catch {
+            message = ("Couldn’t save this draft on this device. It may be lost if PortOS closes.", .error)
+        }
+    }
+
+    private func writeDraft() throws {
+        guard let draftStore else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if ownsStoredDraft { try draftStore.clear() }
+        } else {
+            try draftStore.save(CaptureDraft(
+                text: text,
+                destination: selection?.destination ?? .brain,
+                usedDictation: usedDictation,
+                sendInProgress: isSubmitting || mayHaveBeenSent
+            ))
+            ownsStoredDraft = true
+        }
+    }
 
     // Dictation flows into the composer only. Clearing a submitted transcript must
     // never feed back through the controller and replace a newer typed draft.
@@ -90,7 +145,13 @@ final class CaptureComposerModel {
         let submittedDictation = usedDictation
         message = nil
         acceptedCapture = nil
-        defer { ownership.finish(submission) }
+        // Written before and after the request: a launch that finds it still in
+        // progress warns, and sent text is removed. A failed write must not block Send.
+        try? writeDraft()
+        defer {
+            ownership.finish(submission)
+            try? writeDraft()
+        }
         do {
             let password = try credentials.password(for: profileID)
             var refreshedDay: DailyLogResponse?
@@ -123,6 +184,7 @@ final class CaptureComposerModel {
                 summary: summary
             )
             message = (summary, .success)
+            mayHaveBeenSent = false
             if ownership.ownsDraft(submission), instance.route == route {
                 text = ""
                 transcript = ""
