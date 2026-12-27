@@ -521,13 +521,15 @@ struct PortOSAPIClient: Sendable {
         // A read can be repeated safely. Anything else keeps running after the app
         // leaves the foreground, including a sign-in and the retry after it.
         guard method != "GET" else {
-            return try await authorizedRequest(baseURL: baseURL, url: url, method: method, password: password, body: body)
+            return try await authorizedRequest(
+                baseURL: baseURL, url: url, method: method, password: password, body: body, timeout: timeout
+            )
         }
         await writes.begin()
         let result: Result<Response, any Error>
         do {
             result = .success(try await authorizedRequest(
-                baseURL: baseURL, url: url, method: method, password: password, body: body
+                baseURL: baseURL, url: url, method: method, password: password, body: body, timeout: timeout
             ))
         } catch {
             result = .failure(error)
@@ -542,7 +544,8 @@ struct PortOSAPIClient: Sendable {
         url: URL,
         method: String,
         password: String?,
-        body: Data?
+        body: Data?,
+        timeout: TimeInterval
     ) async throws -> Response {
         guard let password, !password.isEmpty else {
             let request = makeRequest(url: url, method: method, body: body, token: nil, timeout: timeout)
