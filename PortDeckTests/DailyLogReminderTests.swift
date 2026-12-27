@@ -133,7 +133,7 @@ final class DailyLogReminderTests: XCTestCase {
     func testOpeningDailyLogResetsPreviousLogDateAndPreservesTasksRoute() throws {
         let (state, _, defaults, suite) = try makeState()
         defer { defaults.removePersistentDomain(forName: suite) }
-        state.dailyLogCaptureDate = .distantPast
+        state.chooseDailyLogCaptureDate(.distantPast)
 
         state.openDailyLogCapture()
 
