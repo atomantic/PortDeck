@@ -154,7 +154,8 @@ struct AddInstanceView: View {
             let url = try PortOSEndpoint.make(scheme: scheme, host: host, port: portNumber)
             let health = try await appState.api.discover(baseURL: url)
             guard health.status == "ok" else {
-                throw PortOSAPIError.server(status: 200, message: "The health response was not healthy.")
+                errorMessage = "This PortOS server reports a problem. Check it, then try again."
+                return
             }
             self.health = health
             requiresPassword = health.authRequired
@@ -180,7 +181,8 @@ struct AddInstanceView: View {
                     .isSameServer(baseURLString: discoveredURL.absoluteString, instanceID: health.instanceID)
             }
             guard !duplicate else {
-                throw PortOSAPIError.server(status: 409, message: "This PortOS instance is already in your fleet.")
+                errorMessage = "This PortOS instance is already in your fleet."
+                return
             }
             do {
                 if requiresPassword {

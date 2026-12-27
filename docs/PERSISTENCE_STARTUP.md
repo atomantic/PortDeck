@@ -48,7 +48,5 @@ fresh-container comparison.
 `FleetModelStoreTests` covers a missing nested directory, disk save and reopen,
 preservation and propagation of a conflicting parent-file error, and in-memory
 isolation. Hosted CI retains the disk-backed unit-test host and captures its raw
-output, failing if the specific missing-parent recovery diagnostic recurs. It
-also retains the separately signed native keychain run and its assertions of
-exactly two passes, zero skips and zero failures, followed by the existing UI
-smoke tests.
+output, failing if the specific missing-parent recovery diagnostic recurs. See
+[CI test timings](CI_TEST_TIMINGS.md) for how CI builds and runs the tests.
