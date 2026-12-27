@@ -642,6 +642,53 @@ final class OriginBoundTransportTests: XCTestCase {
         XCTAssertNil(cached("2026-10-24"))
     }
 
+    func testSetCookieFromAnApiResponseIsNeitherStoredNorSentAgain() async throws {
+        // Control: an ephemeral session with default cookie handling (the pre-fix
+        // configuration) replays the cookie on the same host and on another port.
+        let control = try await cookiesSeenAfterSetCookie(through: OriginBoundTransport(session: URLSession(configuration: .ephemeral)))
+        XCTAssertNotNil(control.sameOrigin)
+        XCTAssertNotNil(control.otherPort)
+
+        let uncached = try await cookiesSeenAfterSetCookie(through: OriginBoundTransport())
+        XCTAssertNil(uncached.sameOrigin)
+        XCTAssertNil(uncached.otherPort)
+        XCTAssertNil(OriginBoundTransport().session.configuration.httpCookieStorage)
+    }
+
+    func testLoginReadsSessionFromSetCookieWithCookieHandlingOff() async throws {
+        let source = try await LocalHTTPFixture.start { request in
+            request.path == "/api/auth/login" ? .session : nil
+        }
+        defer { source.stop() }
+
+        let sessions = OperatorSessionFixture.store(InMemoryKeychainItemClient())
+        let api = PortOSAPIClient(transport: OriginBoundTransport(), sessions: sessions)
+        let token = try await api.login(baseURL: source.baseURL, password: "secret")
+
+        XCTAssertEqual(token, "fixture-session")
+        XCTAssertNil(source.requests.first?.headers["cookie"])
+    }
+
+    /// Sends a request whose response sets a cookie, then returns the Cookie header seen by
+    /// a second request to the same port and by a request to another port on the same host.
+    private func cookiesSeenAfterSetCookie(through transport: OriginBoundTransport) async throws -> (sameOrigin: String?, otherPort: String?) {
+        let source = try await LocalHTTPFixture.start { request in
+            LocalHTTPFixture.Response(
+                status: 200,
+                headers: ["Content-Type": "application/json", "Set-Cookie": "portos_auth_\(request.port)=leaked; Path=/"],
+                body: "{}"
+            )
+        }
+        defer { source.stop() }
+        let other = try await LocalHTTPFixture.start { _ in .json("{}") }
+        defer { other.stop() }
+
+        _ = try await transport.data(for: URLRequest(url: source.baseURL.appendingPathComponent("api/first")))
+        _ = try await transport.data(for: URLRequest(url: source.baseURL.appendingPathComponent("api/second")))
+        _ = try await transport.data(for: URLRequest(url: other.baseURL.appendingPathComponent("api/third")))
+        return (source.requests.last?.headers["cookie"], other.requests.last?.headers["cookie"])
+    }
+
     func testCancellationDoesNotDisableOriginBoundRetry() async throws {
         let received = expectation(description: "Initial request received")
         let target = try await LocalHTTPFixture.start { _ in .json(#"{"id":"wrong","status":"pending"}"#) }

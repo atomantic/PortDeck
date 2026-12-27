@@ -19,7 +19,9 @@ This is app-scoped connectivity. It does not install an iOS VPN profile, change
 system routes, provide an exit node, or connect unrelated applications. The Go
 runtime follows the app's lifecycle; tunnels close in the background and reopen
 lazily when a foreground request needs them. A Tailcat remote-desktop viewer closes
-on backgrounding and can be opened again for a new session.
+on backgrounding and can be opened again for a new session. A tunnel ending a
+removed profile's operator session is the exception: it stays open for that one
+bounded logout request and then closes.
 
 ## Pair an instance
 
@@ -138,10 +140,15 @@ answers before changing cryptography or enabling France distribution.
 
 ```bash
 cd Native/TailcatBridge
-go test -race ./...
+go test -race -tags="$(cat build-tags.txt)" ./...
 # Opt-in network test: ephemeral identities and synthetic data only.
-PORTDECK_TAILCAT_INTEGRATION=1 go test -run '^TestWireGuardRoundTrip$' -count=1 -timeout=60s
+PORTDECK_TAILCAT_INTEGRATION=1 go test -tags="$(cat build-tags.txt)" -run '^TestWireGuardRoundTrip$' -count=1 -timeout=60s
 ```
+
+`build-tags.txt` is the single source of build tags for the bridge; the build
+script and tests both read it. It omits tailcat's SSH/SFTP server, `c2n`, D-Bus,
+and Android CLI helpers, which the iOS client never uses, so those packages are
+not compiled into the framework.
 
 The normal native tests validate admission, redirect confinement, HTTPS trust,
 WebSocket forwarding/shutdown, and rejection of unsafe addresses. Swift tests
