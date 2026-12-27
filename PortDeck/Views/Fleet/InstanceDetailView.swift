@@ -26,6 +26,7 @@ struct InstanceDetailView: View {
     @State private var showingAddPeer = false
     @State private var showingDeleteConfirmation = false
     @State private var peerToRemove: FederationPeer?
+    @State private var peerToMirror: FederationPeer?
 
     private var companionTools: some View {
         PortPanel {
@@ -153,6 +154,23 @@ struct InstanceDetailView: View {
         } message: {
             Text("This changes the peer configuration on \(instance.displayName). It does not remove the other server from PortDeck.")
         }
+        .confirmationDialog(
+            "Enable full mirror with \(peerToMirror?.name ?? "this peer")?",
+            isPresented: Binding(
+                get: { peerToMirror != nil },
+                set: { if !$0 { peerToMirror = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let peer = peerToMirror {
+                Button("Enable full mirror") {
+                    Task { await setPeer(peer, fullSync: true) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This copies everything between \(instance.displayName) and \(peerToMirror?.name ?? "this peer"). It also lets \(peerToMirror?.name ?? "this peer")'s Chief of Staff tasks run on \(instance.displayName).")
+        }
         .task(id: refreshID) { await refresh() }
     }
 
@@ -233,7 +251,13 @@ struct InstanceDetailView: View {
                             onSync: { Task { await run(.sync, peer: peer) } },
                             onConnect: { Task { await run(.connect, peer: peer) } },
                             onToggleEnabled: { Task { await setPeer(peer, enabled: !peer.enabled) } },
-                            onToggleFullSync: { Task { await setPeer(peer, fullSync: !(peer.fullSync ?? false)) } },
+                            onToggleFullSync: {
+                                if peer.fullSync == true {
+                                    Task { await setPeer(peer, fullSync: false) }
+                                } else {
+                                    peerToMirror = peer
+                                }
+                            },
                             onRemove: { peerToRemove = peer }
                         )
                     }
