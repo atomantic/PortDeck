@@ -97,6 +97,41 @@ final class BackgroundWritesTests: XCTestCase {
         XCTAssertEqual(system.released, 1)
     }
 
+    func testTheBackgroundTaskOutlastsAWriteThatFinishesWhileTheActionRuns() async {
+        let system = BackgroundTaskSpy()
+        let writes = system.makeWrites()
+        let gate = Gate()
+        writes.begin()
+        writes.runWhenIdle { await gate.wait() }
+        writes.end()
+        await fulfillment(of: [gate.reached], timeout: 1)
+
+        writes.begin()
+        writes.end()
+        await settle()
+        XCTAssertEqual(system.released, 0)
+        gate.open()
+
+        await settle()
+        XCTAssertEqual(system.released, 1)
+    }
+
+    func testAWriteStartedBeforeTheQueuedActionIsWaitedForToo() async {
+        let system = BackgroundTaskSpy()
+        let writes = system.makeWrites()
+        writes.begin()
+        writes.runWhenIdle { system.log.append("action") }
+
+        writes.end()
+        writes.begin()
+        await settle()
+        XCTAssertEqual(system.log, [])
+        writes.end()
+
+        await settle()
+        XCTAssertEqual(system.log, ["action", "released"])
+    }
+
     func testRunningOutOfTimeWhileTheActionRunsEndsTheBackgroundTaskAtOnce() async throws {
         let system = BackgroundTaskSpy()
         let writes = system.makeWrites()

@@ -14,6 +14,7 @@ final class BackgroundWrites {
 
     private let acquire: Acquire
     private var running = 0
+    private var runningActions = 0
     private var release: Release?
     private var idleAction: Action?
 
@@ -61,19 +62,27 @@ final class BackgroundWrites {
     }
 
     private func finish() {
-        guard idleAction != nil else { return endBackgroundTask() }
-        Task {
-            await runIdleAction()
-            // A write that started in the meantime still needs the task.
-            if running == 0 { endBackgroundTask() }
+        if idleAction == nil {
+            endBackgroundTaskIfIdle()
+        } else {
+            Task { await runIdleAction() }
         }
     }
 
     /// Reads the action only when it starts, so returning to the app can still drop it.
     private func runIdleAction() async {
-        guard let action = idleAction else { return }
-        idleAction = nil
-        await action()
+        // A write that started since this was queued is waited for, while there is time.
+        if running == 0 || release == nil, let action = idleAction {
+            idleAction = nil
+            runningActions += 1
+            await action()
+            runningActions -= 1
+        }
+        endBackgroundTaskIfIdle()
+    }
+
+    private func endBackgroundTaskIfIdle() {
+        if running == 0 && runningActions == 0 { endBackgroundTask() }
     }
 
     private func endBackgroundTask() {
