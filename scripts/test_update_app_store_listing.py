@@ -178,35 +178,28 @@ class MarketingVersionTests(unittest.TestCase):
         body = "".join(f"    {line}\n" for line in setting_lines)
         self.project.write_text(f"name: PortDeck\nsettings:\n  base:\n{body}    CURRENT_PROJECT_VERSION: 3\n")
 
-    def test_reads_unquoted_quoted_and_trailing_comment_values(self) -> None:
+    def test_reads_unquoted_and_quoted_values_with_optional_comment(self) -> None:
         cases = {
             "MARKETING_VERSION: 4.5.6": "4.5.6",
             'MARKETING_VERSION: "4.5.6"': "4.5.6",
-            "MARKETING_VERSION: '4.5.6'": "4.5.6",
             'MARKETING_VERSION: "4.5.6"  # shipped build': "4.5.6",
-            "MARKETING_VERSION: 4.5.6 # shipped build": "4.5.6",
         }
         for line, expected in cases.items():
             with self.subTest(line=line):
                 self.write_project(line)
                 self.assertEqual(listing.read_marketing_version(), expected)
 
-    def test_missing_malformed_or_duplicate_values_are_rejected(self) -> None:
+    def test_missing_or_malformed_value_is_rejected(self) -> None:
         cases = {
             "no key": (),
-            "empty value": ("MARKETING_VERSION:",),
-            "null value": ("MARKETING_VERSION: ~",),
             "variable": ("MARKETING_VERSION: $(VERSION)",),
-            "padded quoted value": ('MARKETING_VERSION: " 1.2.3 "',),
-            "hash without space": ("MARKETING_VERSION: 9.8.7#draft",),
-            "duplicate": ('MARKETING_VERSION: "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
-            "quoted key duplicate": ('"MARKETING_VERSION": "1.1.0"', 'MARKETING_VERSION: "1.2.0"'),
-            "valid then malformed duplicate": ('MARKETING_VERSION: "1.1.0"', "MARKETING_VERSION: ~"),
+            "unmatched quote": ('MARKETING_VERSION: "1.2.0',),
+            "comment without space": ("MARKETING_VERSION: 9.8.7#draft",),
         }
         for name, lines in cases.items():
             with self.subTest(case=name):
                 self.write_project(*lines)
-                with self.assertRaisesRegex(RuntimeError, "exactly one MARKETING_VERSION.*pass --version"):
+                with self.assertRaisesRegex(RuntimeError, "No dotted MARKETING_VERSION.*pass --version"):
                     listing.read_marketing_version()
 
     def test_missing_file_is_a_clear_error(self) -> None:

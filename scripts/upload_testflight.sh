@@ -3,25 +3,20 @@ set -euo pipefail
 
 # Upload an exported Apple package (.ipa or .pkg) to TestFlight via xcrun altool.
 #
-# Usage: scripts/upload_testflight.sh <package-path> [log-path]
+# Usage: scripts/upload_testflight.sh <package-path>
 #
 # Required environment variables:
 #   APPSTORE_API_KEY_ID   App Store Connect API key ID (altool resolves AuthKey_<id>.p8)
 #   APPSTORE_ISSUER_ID    App Store Connect API issuer ID
 
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "${1:-}" ]; then
-  echo "Usage: $0 <package-path> [log-path]" >&2
+if [ "$#" -ne 1 ] || [ -z "${1:-}" ]; then
+  echo "Usage: $0 <package-path>" >&2
   exit 1
 fi
 
 PACKAGE_PATH="$1"
 if [ ! -f "$PACKAGE_PATH" ]; then
   echo "❌ Package not found: $PACKAGE_PATH" >&2
-  exit 1
-fi
-
-if [ "$#" -eq 2 ] && [ -z "${2:-}" ]; then
-  echo "Usage: $0 <package-path> [log-path]" >&2
   exit 1
 fi
 
@@ -41,28 +36,9 @@ fi
 FAIL_MARKERS='UPLOAD FAILED|Validation failed \(|ERROR ITMS-|product-errors'
 SUCCESS_MARKERS='UPLOAD SUCCEEDED|No errors uploading'
 
-if [ "$#" -eq 2 ]; then
-  UPLOAD_LOG="$2"
-  case "$UPLOAD_LOG" in
-    -*) UPLOAD_LOG="./$UPLOAD_LOG" ;;
-  esac
-  if [ "$UPLOAD_LOG" -ef "$PACKAGE_PATH" ]; then
-    echo "❌ Upload log path must not point to the package file: $UPLOAD_LOG" >&2
-    exit 1
-  fi
-  if [ -e "$UPLOAD_LOG" ] && [ ! -f "$UPLOAD_LOG" ]; then
-    echo "❌ Upload log path must be a regular file: $UPLOAD_LOG" >&2
-    exit 1
-  fi
-  if ! : > "$UPLOAD_LOG"; then
-    echo "❌ Cannot open upload log: $UPLOAD_LOG" >&2
-    exit 1
-  fi
-else
-  TMP_BASE="${TMPDIR:-/tmp}"
-  UPLOAD_LOG="$(mktemp "${TMP_BASE%/}/portdeck-altool-upload.XXXXXX")"
-  trap 'rm -f "$UPLOAD_LOG"' EXIT
-fi
+TMP_BASE="${TMPDIR:-/tmp}"
+UPLOAD_LOG="$(mktemp "${TMP_BASE%/}/portdeck-altool-upload.XXXXXX")"
+trap 'rm -f "$UPLOAD_LOG"' EXIT
 
 set +e
 # Xcode 26 resolves the App Store record reliably when the package is
