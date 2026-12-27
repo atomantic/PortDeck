@@ -149,7 +149,7 @@ final class CaptureDraftStoreTests: XCTestCase {
             health: PortOSHealth(status: "ok", hostname: "capture", instanceID: "capture", name: "Capture", authRequired: true)
         )
         await composer.submit(to: instance, destination: destination, date: date,
-                              api: PortOSAPIClient(transport: transport), credentials: DraftCredentials())
+                              api: PortOSAPIClient(transport: transport), credentials: CaptureCredentials())
     }
 }
 
@@ -176,11 +176,4 @@ private actor DraftTransport: HTTPTransport {
         source = json?["source"] as? String
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
     }
-}
-
-private struct DraftCredentials: CredentialStore {
-    func password(for instanceID: UUID) throws -> String? { "fake-password" }
-    func setPassword(_ password: String, for instanceID: UUID) throws {}
-    func removePassword(for instanceID: UUID) throws {}
-    func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws {}
 }

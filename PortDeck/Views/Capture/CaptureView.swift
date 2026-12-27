@@ -77,11 +77,9 @@ struct CaptureView: View {
     }
 
     private func restoreDraft() {
-        let persists = !appState.isOfflineDemo
-            && !ProcessInfo.processInfo.arguments.contains("-UseInMemoryStore")
         // Brain is the default, so only Daily Log is applied; this also leaves a
         // Daily Log reminder's destination in place.
-        if composer.restoreDraft(from: persists ? CaptureDraftStore() : nil) == .dailyLog {
+        if composer.restoreDraft(from: appState.persistsDrafts ? CaptureDraftStore() : nil) == .dailyLog {
             appState.captureDestination = .dailyLog
         }
     }

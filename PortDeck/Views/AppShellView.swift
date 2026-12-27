@@ -64,8 +64,7 @@ struct AppShellView: View {
     }
 
     private func reviewSharedDrafts() async {
-        guard !appState.isOfflineDemo, draft == nil, appState.postPracticeReminderDestination == nil,
-              !ProcessInfo.processInfo.arguments.contains("-UseInMemoryStore") else { return }
+        guard appState.persistsDrafts, draft == nil, appState.postPracticeReminderDestination == nil else { return }
         do {
             let pending = try await SharedDraftStore.live.pending()
             guard !Task.isCancelled, draft == nil, appState.postPracticeReminderDestination == nil else { return }
