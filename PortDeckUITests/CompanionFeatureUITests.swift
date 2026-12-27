@@ -70,4 +70,44 @@ final class CompanionFeatureUITests: XCTestCase {
         tap(app.buttons["File capture"])
         XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 5))
     }
+
+    /// Pull-to-refresh must reach the demo transport; a cancelled refresh leaves the old values on screen.
+    func testPullToRefreshUpdatesFleetVersionAndTaskList() {
+        app.terminate()
+        app.launchArguments = ["-demo-data", "-demo-refresh-changes"]
+        app.launch()
+
+        let versionPredicate = NSPredicate(format: "label BEGINSWITH 'v1.8.'")
+        let version = app.staticTexts.matching(versionPredicate).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 8))
+        // The launch-time refresh may still be in flight; let it settle before reading the baseline.
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = version.label
+        pullToRefresh()
+        XCTAssertTrue(waitUntil(timeout: 8) { version.label != before }, "Fleet version did not change after pull")
+
+        tap(app.tabBars.buttons["Tasks"])
+        let refreshedTask = app.descendants(matching: .any)["recentTask.demo-task-refreshed"]
+        XCTAssertFalse(refreshedTask.waitForExistence(timeout: 2))
+        pullToRefresh()
+        XCTAssertTrue(refreshedTask.waitForExistence(timeout: 8), "Task list did not change after pull")
+    }
+
+    private func pullToRefresh() {
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        // A press-and-drag from the top edge is needed; a fast swipe does not reach the refresh threshold.
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        start.press(forDuration: 0.2, thenDragTo: end)
+    }
+
+    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return condition()
+    }
 }

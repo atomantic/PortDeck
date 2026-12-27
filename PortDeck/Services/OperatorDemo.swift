@@ -2,6 +2,13 @@ import Foundation
 
 /// Fixture state is private to the offline transport and independent for each demo host.
 struct OperatorDemo: Sendable {
+    /// When true, every task list load after the first gains a row, so a refresh is observable.
+    let refreshChanges: Bool
+
+    init(refreshChanges: Bool = false) {
+        self.refreshChanges = refreshChanges
+    }
+
     private final class State: @unchecked Sendable {
         struct TaskFixture {
             let description: String
@@ -26,6 +33,7 @@ struct OperatorDemo: Sendable {
             var snoozed: [String: String] = [:]
             var sawExpiredCursor = false
             var staleItemRemoved = false
+            var taskListLoads = 0
         }
 
         let lock = NSLock()
@@ -67,6 +75,7 @@ struct OperatorDemo: Sendable {
         let tasksPath = "/api/cos/tasks"
         let sharedID = "demo-task-shared"
         let missingID = "demo-task-missing"
+        let refreshedID = "demo-task-refreshed"
         let sample = sharedTask(on: host, id: sharedID)
         if method == "POST", path == tasksPath {
             guard let description = params["description"], !description.contains("[demo error]") else { return nil }
@@ -76,8 +85,13 @@ struct OperatorDemo: Sendable {
         }
         if method == "GET", path == tasksPath {
             let offset = query.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
+            fixtures.taskListLoads += 1
             let created = fixtures.createdTasks.keys.sorted(by: >).compactMap { id in fixtures.createdTasks[id]?.row(id: id) }
-            let rows = created + [sample, ["id": missingID, "description": "Check an archived rehearsal task", "status": "completed"]]
+            var refreshed: [[String: Any]] = []
+            if refreshChanges, fixtures.taskListLoads > 1 {
+                refreshed = [["id": refreshedID, "description": "Pulled task from the refreshed queue", "status": "pending"]]
+            }
+            let rows = created + refreshed + [sample, ["id": missingID, "description": "Check an archived rehearsal task", "status": "completed"]]
             return json(200, [
                 "user": ["tasks": Array(rows.dropFirst(max(0, offset)).prefix(20))],
                 "pagination": ["userTotal": rows.count]
