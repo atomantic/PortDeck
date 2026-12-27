@@ -273,6 +273,42 @@ final class FleetSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(credentials.removedInstanceIDs.isEmpty)
     }
 
+    func testFailedPasswordCopyKeepsTheLocalProfileToRetry() async throws {
+        let context = try makeContext()
+        let local = makeInstance(label: "Phone", updatedAt: Date(timeIntervalSince1970: 100))
+        context.insert(local)
+        try context.save()
+        let remote = makeInstance(label: "Cloud", updatedAt: Date(timeIntervalSince1970: 100))
+        let store = FakeFleetSyncStore(profiles: [SyncedInstanceProfile(instance: remote)])
+        let credentials = FakeCredentialStore()
+        credentials.adoptError = CredentialStoreError.invalidData
+
+        await assertAsyncThrows(
+            try await FleetSyncCoordinator(store: store, credentials: credentials)
+                .synchronize(modelContext: context)
+        ) { XCTAssertTrue($0 is CredentialStoreError) }
+
+        XCTAssertEqual(try context.fetch(FetchDescriptor<PortOSInstance>()).map(\.localID), [local.localID])
+        XCTAssertTrue(credentials.removedInstanceIDs.isEmpty)
+    }
+
+    func testReminderMovedDuringAFailedUpdateIsStillRescheduled() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "FleetSyncCoordinatorTests.\(UUID().uuidString)"))
+        let scheduler = ReminderSpy()
+        let settings = PostPracticeReminderSettings(defaults: defaults, scheduler: scheduler)
+        let old = PostPracticeReminderDestination(profileID: UUID(), profileName: "Old")
+        let new = PostPracticeReminderDestination(profileID: UUID(), profileName: "New")
+        try await settings.set(destination: old, time: .now)
+        scheduler.failNext = { await settings.move([old.profileID: new]) }
+
+        await assertAsyncThrows(
+            try await settings.set(destination: .init(profileID: UUID(), profileName: "Other"), time: .now)
+        ) { XCTAssertTrue($0 is PostPracticeReminderError) }
+
+        XCTAssertEqual(settings.configuration?.destination, new)
+        XCTAssertEqual(scheduler.scheduled.last, new)
+    }
+
     func testDifferentServersAndTailcatProfilesAreNeverMerged() async throws {
         let context = try makeContext()
         let date = Date(timeIntervalSince1970: 100)
@@ -393,7 +429,15 @@ private final class Device {
 private final class ReminderSpy: PostPracticeReminderScheduling {
     private(set) var scheduled: [PostPracticeReminderDestination] = []
 
+    /// Runs during the next call, which then fails.
+    var failNext: (() async -> Void)?
+
     func schedule(destination: PostPracticeReminderDestination, minutes: Int) async throws {
+        if let work = failNext {
+            failNext = nil
+            await work()
+            throw PostPracticeReminderError.notificationsDisabled
+        }
         scheduled.append(destination)
     }
 
@@ -420,6 +464,11 @@ private final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
     private(set) var removedInstanceIDs: [UUID] = []
     private(set) var migrations: [Migration] = []
 
+    var adoptError: (any Error)?
+
+    func adoptPassword(from oldID: UUID, to newID: UUID) throws {
+        if let adoptError { throw adoptError }
+    }
     func password(for instanceID: UUID) throws -> String? { nil }
     func setPassword(_ password: String, for instanceID: UUID) throws {}
     func removePassword(for instanceID: UUID) throws { removedInstanceIDs.append(instanceID) }

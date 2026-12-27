@@ -52,7 +52,7 @@ struct FleetSyncCoordinator {
         // Check before any credential side effects, and again after suspension.
         var localByID = try validatedRows()
         willCommit()
-        if optingIn || !plan.retirements.isEmpty {
+        if optingIn || !plan.retirements.isEmpty || !plan.replacements.isEmpty {
             try await worker.updateCredentials(plan)
             localByID = try validatedRows()
         }
@@ -203,22 +203,19 @@ actor FleetSyncWorker {
             let token = try api?.sessions.removePersistedToken(for: local.baseURLString)
             if let url = URL(string: local.baseURLString) { api?.revokeSession(baseURL: url, token: token) }
         }
+        // Copied before the replaced row goes, so a failure leaves it to retry.
+        // iCloud's password wins; this only covers one it does not have.
+        for (local, remote) in plan.replacements where local.baseURLString == remote.baseURLString {
+            try credentials.adoptPassword(from: local.localID, to: remote.localID)
+        }
     }
 
     /// Best effort: the rows are already gone, so a leftover item is unreachable.
     func discardSecrets(of replacements: [(local: SyncedInstanceProfile, remote: SyncedInstanceProfile)]) async {
         for (local, remote) in replacements {
-            // Sessions are stored by address, so a shared address keeps its session.
-            guard local.baseURLString != remote.baseURLString else {
-                do {
-                    // iCloud's password wins; this only covers one it does not have.
-                    // A failed copy keeps the original.
-                    try credentials.adoptPassword(from: local.localID, to: remote.localID)
-                    try credentials.removePassword(for: local.localID)
-                } catch {}
-                continue
-            }
             try? credentials.removePassword(for: local.localID)
+            // Sessions are stored by address, so a shared address keeps its session.
+            guard local.baseURLString != remote.baseURLString else { continue }
             let token = await api?.sessions.remove(for: local.baseURLString)
             if let url = URL(string: local.baseURLString) { api?.revokeSession(baseURL: url, token: token) }
         }

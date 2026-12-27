@@ -106,8 +106,17 @@ final class PostPracticeReminderSettings {
         let components = Calendar.current.dateComponents([.hour, .minute], from: time)
         let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
         var destination = destination
+        let previous = configuration
         while true {
-            try await scheduler.schedule(destination: destination, minutes: minutes)
+            do {
+                try await scheduler.schedule(destination: destination, minutes: minutes)
+            } catch {
+                // `move` left the saved reminder's notification to this update.
+                if let current = configuration, current != previous {
+                    try? await scheduler.schedule(destination: current.destination, minutes: current.minutes)
+                }
+                throw error
+            }
             // A sync may remove or replace the destination while the system asks for permission.
             guard let current = scheduling else {
                 clear()
