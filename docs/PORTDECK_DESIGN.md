@@ -45,7 +45,7 @@ see [TAILCAT.md](TAILCAT.md) for what each server version supports.
 1. Normalize the user-entered HTTP/HTTPS endpoint and default it to port 5555.
 2. Call public `GET /api/system/health` without credentials.
 3. Present the server's stable identity, display name, version, scheme, and auth requirement.
-4. When required, collect the single PortOS password and validate it with `POST /api/auth/login`. For passwordless profiles verify access with `GET /api/instances`.
+4. When required, collect the single PortOS password and validate it with `POST /api/auth/login`. For passwordless profiles verify access with `GET /api/instances`; current PortOS refuses it, so ask the user to set an instance password on the PortOS computer and discover again. Only older PortOS versions accept the passwordless profile.
 5. Save the connection profile in SwiftData and the password under the profile's local UUID in Keychain.
 6. Refresh health whenever Fleet opens, when the app returns from background while Fleet is shown (or the next time Fleet is selected; `inactive` such as Control Center does not count), or when the user pulls to refresh; on either return path, apply iCloud fleet sync before checking servers; treat a gated `401` as authoritative even if an older health response omitted `authRequired`.
 

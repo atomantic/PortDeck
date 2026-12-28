@@ -98,6 +98,8 @@ final class SharedCaptureTests: XCTestCase {
         let group = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "DraftAccessGroup") as? String)
         XCTAssertTrue(group.hasSuffix("net.shadowpuppet.PortDeck.shared-drafts"))
         let service = "PortDeckTests.\(UUID())"
+        // Skips an unsigned local build, which cannot reach the access group.
+        _ = try requireNativeKeychainAccessGroups(service: service, synchronizable: false)
         let reader = SharedDraftStore(group: group, service: service)
         let draft = try SharedDraft(text: "Native draft fixture")
         try await SharedDraftStore(group: group, service: service).save(draft)

@@ -14,6 +14,7 @@ struct CaptureView: View {
     @State private var composer = CaptureComposerModel()
     @State private var dictation = DictationController()
     @State private var panel: PresentedPanel?
+    @State private var confirmResend = false
 
     private var selectedInstance: PortOSInstance? {
         instances.first { $0.localID == appState.selectedInstanceID } ?? instances.first
@@ -158,18 +159,12 @@ struct CaptureView: View {
 
                     Button {
                         dictation.stop()
-                        Task {
-                            guard let instance = selectedInstance else { return }
-                            await composer.submit(
-                                to: instance,
-                                destination: appState.captureDestination,
-                                date: appState.dailyLogCaptureDate,
-                                api: appState.api,
-                                credentials: appState.credentials
-                            )
-                            if composer.acceptedCapture?.destination == .dailyLog {
-                                appState.dailyLogEntrySent()
-                            }
+                        guard let instance = selectedInstance else { return }
+                        if composer.needsSendConfirmation(to: instance, destination: appState.captureDestination,
+                                                          date: appState.dailyLogCaptureDate) {
+                            confirmResend = true
+                        } else {
+                            send()
                         }
                     } label: {
                         HStack {
@@ -180,10 +175,29 @@ struct CaptureView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(composer.isSubmitting || composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .confirmationDialog("Send this again?", isPresented: $confirmResend, titleVisibility: .visible) {
+                        Button("Send again") { send() }
+                    }
                 }
                 Text("Current dictation is transcribed on this device and sends text. A future opt-in mode may send audio directly to the selected PortOS instance for processing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func send() {
+        guard let instance = selectedInstance else { return }
+        Task {
+            await composer.submit(
+                to: instance,
+                destination: appState.captureDestination,
+                date: appState.dailyLogCaptureDate,
+                api: appState.api,
+                credentials: appState.credentials
+            )
+            if composer.acceptedCapture?.destination == .dailyLog {
+                appState.dailyLogEntrySent()
             }
         }
     }

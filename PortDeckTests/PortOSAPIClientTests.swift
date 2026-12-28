@@ -388,11 +388,11 @@ final class PortOSAPIClientTests: XCTestCase {
             XCTFail("Expected instance-password error")
         } catch {
             XCTAssertEqual(error as? PortOSAPIError, .instancePasswordRequired)
-            XCTAssertEqual(error.portOSDescription(instanceName: "Studio"), "Set an instance password on Studio to use this from this app.")
+            XCTAssertEqual(error.portOSDescription(instanceName: "Studio"), "Studio has no instance password. On that computer, open PortOS at localhost, set one in Settings → Security, then try again.")
             let instance = PortOSInstance(baseURL: baseURL, health: PortOSHealth(status: "ok", hostname: "studio", name: "Studio", authRequired: false))
             instance.markFailure(error)
             XCTAssertEqual(instance.connectionState, .online)
-            XCTAssertEqual(instance.lastError, "Set an instance password on Studio to use this from this app.")
+            XCTAssertEqual(instance.lastError, "Studio has no instance password. On that computer, open PortOS at localhost, set one in Settings → Security, then try again.")
         }
         let request = await transport.requests.first
         XCTAssertNil(request?.value(forHTTPHeaderField: "Authorization"))
@@ -409,7 +409,7 @@ final class PortOSAPIClientTests: XCTestCase {
             XCTFail("Expected instance-password error")
         } catch {
             XCTAssertEqual(error as? PortOSAPIError, .instancePasswordRequired)
-            XCTAssertEqual(error.portOSDescription(instanceName: "Home Lab"), "Set an instance password on Home Lab to use this from this app.")
+            XCTAssertEqual(error.portOSDescription(instanceName: "Home Lab"), "Home Lab has no instance password. On that computer, open PortOS at localhost, set one in Settings → Security, then try again.")
         }
     }
 

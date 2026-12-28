@@ -83,6 +83,25 @@ final class CaptureDraftStoreTests: XCTestCase {
         XCTAssertEqual(try store.load()?.sendInProgress, false)
     }
 
+    func testUnconfirmedSendIsStillAskedAboutAfterRelaunch() async throws {
+        let composer = launch()
+        composer.text = "Maybe sent"
+        // An unreadable success response leaves the outcome unknown.
+        await send(composer, transport: DraftTransport(store: store, body: "not json"))
+        XCTAssertEqual(try store.load()?.sendInProgress, true)
+
+        let restored = launch()
+        let instance = PortOSInstance(
+            baseURL: URL(string: "https://capture.example:5555")!,
+            health: PortOSHealth(status: "ok", hostname: "capture", instanceID: "capture", name: "Capture", authRequired: true)
+        )
+        XCTAssertTrue(restored.needsSendConfirmation(to: instance, destination: .brain, date: .now))
+        restored.text = "Edited"
+        XCTAssertFalse(restored.needsSendConfirmation(to: instance, destination: .brain, date: .now))
+        restored.saveDraft()
+        XCTAssertFalse(launch().needsSendConfirmation(to: instance, destination: .brain, date: .now))
+    }
+
     func testInterruptedSendWarnsOnEveryLaunchUntilResolved() throws {
         try store.save(CaptureDraft(text: "Maybe sent", destination: .brain, usedDictation: false, sendInProgress: true))
         for _ in 0..<2 {

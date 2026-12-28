@@ -99,6 +99,110 @@ final class CaptureComposerModelTests: XCTestCase {
         }
     }
 
+    func testLostConfirmationKeepsTheDraftAndAsksBeforeSendingAgain() async {
+        let failures: [CaptureFailure] = [
+            .network(.networkConnectionLost), .network(.timedOut), .network(.cannotDecodeContentData),
+            .response(200, "not json"), .response(502, #"{"error":"TAILCAT_UNREACHABLE"}"#),
+            .response(504, "Gateway Timeout")
+        ]
+        for destination in CaptureDestination.allCases {
+            let place = destination == .dailyLog ? "Daily Log" : "Brain"
+            for failure in failures {
+                let model = draft()
+                let profile = instance
+                await send(model, to: profile, destination: destination, failure: failure)
+                assertRetained(model)
+                XCTAssertEqual(model.message?.0,
+                               "No confirmation from Capture. This may already be saved. Check \(place) before sending again.")
+                XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: destination, date: date))
+                // A later refusal does not settle whether the first send arrived.
+                await send(model, to: profile, destination: destination, failure: .network(.cannotConnectToHost))
+                XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: destination, date: date))
+            }
+        }
+    }
+
+    func testFailuresThatSentNothingDoNotAsk() async {
+        let failures: [CaptureFailure] = [
+            .network(.cannotConnectToHost), .network(.cannotFindHost), .network(.notConnectedToInternet),
+            .login(.timedOut), .login(.networkConnectionLost), .response(502, #"{"error":"Bad gateway"}"#)
+        ]
+        for destination in CaptureDestination.allCases {
+            for failure in failures {
+                let model = draft()
+                let profile = instance
+                await send(model, to: profile, destination: destination, failure: failure)
+                assertRetained(model)
+                XCTAssertFalse(model.message?.0.contains("may already be saved") ?? true)
+                XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: destination, date: date))
+                if case .response = failure { continue }
+                XCTAssertTrue(model.message?.0.hasPrefix("Could not reach") ?? false)
+            }
+        }
+    }
+
+    func testEditingOrRetargetingAnUnconfirmedDraftStopsAsking() async {
+        let profile = instance
+        let other = instance
+        let nextDay = date.addingTimeInterval(86_400)
+        let original = CaptureComposerModel.Selection(
+            profileID: profile.localID, destination: .dailyLog, date: date, endpoint: profile.baseURLString
+        )
+        let changes: [(CaptureComposerModel) -> Void] = [
+            { $0.text = "Edited"; $0.text = "  Remember this \n" },
+            { $0.selection = .init(profileID: other.localID, destination: .dailyLog, date: self.date, endpoint: other.baseURLString)
+              $0.selection = original },
+            { $0.selection = .init(profileID: profile.localID, destination: .brain, date: self.date, endpoint: profile.baseURLString)
+              $0.selection = original },
+            { $0.selection = .init(profileID: profile.localID, destination: .dailyLog, date: nextDay, endpoint: profile.baseURLString)
+              $0.selection = original }
+        ]
+        for change in changes {
+            let model = draft()
+            await send(model, to: profile, destination: .dailyLog, failure: .network(.timedOut))
+            XCTAssertFalse(model.needsSendConfirmation(to: other, destination: .dailyLog, date: date))
+            XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .brain, date: date))
+            XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: nextDay))
+            XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date))
+            change(model)
+            XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date))
+        }
+    }
+
+    func testWhitespaceOnlyEditStillAsks() async {
+        let model = draft()
+        let profile = instance
+        await send(model, to: profile, destination: .brain, failure: .network(.timedOut))
+        model.text = "Remember this"
+        XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .brain, date: date))
+    }
+
+    func testDailyLogHistoryAppendAsksForTheSameDayOnly() async {
+        let model = draft()
+        let profile = instance
+        let api = PortOSAPIClient(transport: FailingCaptureTransport(failure: .network(.networkConnectionLost)))
+        let response = await model.append(to: profile, captureDate: date, displayedDay: "2026-10-01",
+                                          api: api, credentials: CaptureCredentials())
+        XCTAssertNil(response)
+        assertRetained(model)
+        XCTAssertTrue(model.message?.0.contains("Check Daily Log") ?? false)
+        XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: "2026-10-01"))
+        XCTAssertFalse(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: "2026-10-02"))
+        // A second unconfirmed day does not release the first.
+        _ = await model.append(to: profile, captureDate: date, displayedDay: "2026-10-02",
+                               api: api, credentials: CaptureCredentials())
+        for day in ["2026-10-01", "2026-10-02"] {
+            XCTAssertTrue(model.needsSendConfirmation(to: profile, destination: .dailyLog, date: date, displayedDay: day))
+        }
+    }
+
+    private func send(_ model: CaptureComposerModel, to profile: PortOSInstance,
+                      destination: CaptureDestination, failure: CaptureFailure) async {
+        await model.submit(to: profile, destination: destination, date: date,
+                           api: PortOSAPIClient(transport: FailingCaptureTransport(failure: failure)),
+                           credentials: CaptureCredentials())
+    }
+
     func testCredentialFailureRetainsDraftWithoutRequest() async {
         let model = draft()
         let transport = CaptureTransport(status: 200, body: "{}")
@@ -400,6 +504,27 @@ struct CaptureCredentials: CredentialStore {
     func setPassword(_ password: String, for instanceID: UUID) throws {}
     func removePassword(for instanceID: UUID) throws {}
     func migratePasswords(for instanceIDs: [UUID], toICloud: Bool) throws {}
+}
+
+private enum CaptureFailure {
+    case network(URLError.Code)
+    case login(URLError.Code)
+    case response(Int, String)
+}
+
+private struct FailingCaptureTransport: HTTPTransport {
+    let failure: CaptureFailure
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let isLogin = request.url?.path == "/api/auth/login"
+        if case .login(let code) = failure { throw URLError(code) }
+        if isLogin { return OperatorSessionFixture.login(request, token: "capture-session") }
+        switch failure {
+        case .network(let code), .login(let code): throw URLError(code)
+        case .response(let status, let body):
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+    }
 }
 
 private actor CaptureTransport: HTTPTransport {
