@@ -261,11 +261,11 @@ final class PortDeckUITests: XCTestCase {
             // iOS 26 presents an anchored popover; tapping outside cancels it.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.75)).tap()
         }
-        XCTAssertFalse(app.buttons["Remove from PortDeck"].exists)
+        XCTAssertFalse(app.buttons["Remove from this app"].exists)
         XCTAssertTrue(app.navigationBars["Atlas Studio"].exists)
 
         openRemovalConfirmation(app, openDetail: false)
-        app.buttons["Remove from PortDeck"].tap()
+        app.buttons["Remove from this app"].tap()
         XCTAssertTrue(app.navigationBars["PortOS Fleet"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Atlas Studio"].exists)
     }
@@ -273,7 +273,7 @@ final class PortDeckUITests: XCTestCase {
     func testFleetRemovalFailureStaysVisibleAndRetryFinishes() {
         let app = launchRemovalFixture(failFirstRemoval: true)
         openRemovalConfirmation(app)
-        app.buttons["Remove from PortDeck"].tap()
+        app.buttons["Remove from this app"].tap()
         XCTAssertTrue(app.navigationBars["Atlas Studio"].exists)
         let removalError = app.staticTexts.containing(NSPredicate(
             format: "label CONTAINS %@", "Cloud removal is temporarily unavailable."
@@ -282,7 +282,7 @@ final class PortDeckUITests: XCTestCase {
         XCTAssertTrue(removalError.isHittable)
 
         openRemovalConfirmation(app, openDetail: false)
-        app.buttons["Remove from PortDeck"].tap()
+        app.buttons["Remove from this app"].tap()
         XCTAssertTrue(app.navigationBars["PortOS Fleet"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Atlas Studio"].exists)
     }
@@ -311,7 +311,7 @@ final class PortDeckUITests: XCTestCase {
         for _ in 0..<6 where !visible() { app.swipeUp() }
         guard visible() else { return XCTFail("Remove instance did not become visible") }
         remove.tap()
-        XCTAssertTrue(app.buttons["Remove from PortDeck"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Remove from this app"].waitForExistence(timeout: 3))
     }
 
     func testLaunchPerformance() {

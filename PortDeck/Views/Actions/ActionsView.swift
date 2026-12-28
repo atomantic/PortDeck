@@ -114,7 +114,7 @@ struct ActionsView: View {
             VStack(spacing: 14) {
                 Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(Color.portViolet)
                 Text("Actions follow your server").font(.headline)
-                Text("Add a PortOS instance, then PortDeck will build this screen from its live palette manifest.")
+                Text("Add a PortOS instance, then this app will build this screen from its live palette manifest.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button("Open Fleet") { appState.selectedTab = .fleet }.buttonStyle(.borderedProminent)
             }

@@ -43,7 +43,7 @@ struct AddFederationPeerView: View {
                 } header: {
                     Text("Federation")
                 } footer: {
-                    Text("The peer password is sent to \(instance.displayName) for its existing server-side federation credential store. It is not saved in PortDeck.")
+                    Text("The peer password is sent to \(instance.displayName) for its existing server-side federation credential store. It is not saved in this app.")
                 }
 
                 if let errorMessage {

@@ -38,7 +38,7 @@ struct EditInstanceView: View {
                             .keyboardType(.URL)
                     }
                 } header: {
-                    Text("PortDeck")
+                    Text("This app")
                 } footer: {
                     Text(instance.usesTailcat
                          ? "The server identity is pinned by your private pairing. To pair a different identity, remove this profile and add the new connection."

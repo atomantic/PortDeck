@@ -9,7 +9,7 @@ This file is the source copy for the English (U.S.) App Store listing for Apple 
 - Primary category: Productivity
 - Secondary category: Utilities
 - Price: Free
-- Availability: All 175 App Store countries and regions
+- Availability: 174 countries and regions. France is excluded, see `docs/TAILCAT.md`.
 - Distribution: Public App Store
 - Promotional text: `Connect every PortOS instance on your tailnet, capture ideas by voice or text, and run safe native actions—without a PortDeck-operated cloud.`
 - Keywords: `self-hosted,AI,Tailscale,server,fleet,automation,dictation,notes,privacy,homelab`
@@ -48,7 +48,7 @@ PortOS is self-hosted software for machines you own and manage. This companion a
 
 This app has **no user accounts, sign-in, registration, or hosted service**. Please do not request a demo username or password.
 
-The optional “PortOS password” field is not an app login: it signs in to a user's own self-hosted PortOS server, and is only shown after that server reports it requires a password.
+The optional “PortOS password” field is not an app login: it signs in to a user's own self-hosted PortOS server. It appears when that server requires a password, and always when pairing through Tailcat.
 
 For complete review without a server or credentials, open **Explore Demo** on the initial Fleet screen, or choose **Settings → Explore offline demo**. This launches a fully featured demo with three fictional PortOS instances. It requires no login, password, account, network access, Keychain, or iCloud access; exit with **Done**. For live use, users add their own PortOS instance reachable over Tailscale.
 

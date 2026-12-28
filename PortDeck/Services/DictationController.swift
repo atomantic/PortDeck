@@ -217,13 +217,13 @@ final class DictationController {
         let speechAllowed = await backend.requestSpeechAuthorization()
         guard sessionID == id, !Task.isCancelled else { return }
         guard speechAllowed else {
-            errorMessage = "Speech Recognition permission is required for dictation."
+            errorMessage = "Allow Speech Recognition for PortOS in the iOS Settings app to use dictation."
             return
         }
         let microphoneAllowed = await backend.requestMicrophoneAuthorization()
         guard sessionID == id, !Task.isCancelled else { return }
         guard microphoneAllowed else {
-            errorMessage = "Microphone permission is required for dictation."
+            errorMessage = "Allow Microphone for PortOS in the iOS Settings app to use dictation."
             return
         }
         await waitUntilSceneActive(sessionID: id)
