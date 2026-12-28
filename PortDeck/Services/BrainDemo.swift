@@ -7,12 +7,20 @@ struct BrainDemo: Sendable {
     private let sampleLog = "Finished the federation check across Atlas and Home Lab. The field kit joins the next round."
     private let firstID = "A7100000-0000-4000-8000-000000000067"
     private let secondID = "A7100000-0000-4000-8000-000000000068"
+    private let refreshedID = "A7100000-0000-4000-8000-000000000069"
     private let state = State()
+    /// When true, every inbox load after the first gains a capture, so a refresh is observable.
+    let refreshChanges: Bool
+
+    init(refreshChanges: Bool = false) {
+        self.refreshChanges = refreshChanges
+    }
 
     private final class State: @unchecked Sendable {
         let lock = NSLock()
         var appended: [String: [String: [String]]] = [:]
         var resolved: [String: [String: String]] = [:]
+        var inboxLoads: [String: Int] = [:]
     }
 
     func response(for request: URLRequest) -> (Int, String)? {
@@ -44,7 +52,10 @@ struct BrainDemo: Sendable {
             }
 
             if method == "GET", path == inboxPath {
-                let entries = [firstID, secondID].filter { state.resolved[host]?[$0] == nil }.map { inboxItem($0, host: host) }
+                state.inboxLoads[host, default: 0] += 1
+                let ids = refreshChanges && state.inboxLoads[host, default: 0] > 1
+                    ? [firstID, secondID, refreshedID] : [firstID, secondID]
+                let entries = ids.filter { state.resolved[host]?[$0] == nil }.map { inboxItem($0, host: host) }
                 return (200, JSONValue.object(["entries": .array(entries), "nextCursor": .null]).compactJSON)
             }
             if method == "GET", path.hasPrefix(inboxPath + "/") {
@@ -91,7 +102,8 @@ struct BrainDemo: Sendable {
             "status": .string(state.resolved[host]?[id] == nil ? "needs_review" : "filed"),
             "capturedText": .string(id == firstID
                                     ? "Show peer drift as one badge on the fleet dashboard."
-                                    : "Ask Lena about the revised studio backup window."),
+                                    : id == secondID ? "Ask Lena about the revised studio backup window."
+                                    : "Pulled capture from the refreshed inbox."),
             "classification": id == firstID ? .object([
                 "destination": .string("ideas"),
                 "title": .string("Peer drift badge"),

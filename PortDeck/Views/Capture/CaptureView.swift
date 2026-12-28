@@ -108,7 +108,7 @@ struct CaptureView: View {
                 if appState.captureDestination == .dailyLog {
                     DatePicker("Log date", selection: Binding(
                         get: { appState.dailyLogCaptureDate },
-                        set: { appState.dailyLogCaptureDate = $0 }
+                        set: { appState.chooseDailyLogCaptureDate($0) }
                     ), displayedComponents: .date)
                         .datePickerStyle(.compact)
                 }
@@ -196,6 +196,9 @@ struct CaptureView: View {
                 api: appState.api,
                 credentials: appState.credentials
             )
+            if composer.acceptedCapture?.destination == .dailyLog {
+                appState.dailyLogEntrySent()
+            }
         }
     }
 

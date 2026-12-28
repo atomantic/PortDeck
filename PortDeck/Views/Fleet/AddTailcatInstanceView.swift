@@ -132,6 +132,7 @@ struct AddTailcatInstanceView: View {
         verifiedHealth = nil
         errorMessage = nil
         defer { isWorking = false }
+        let sentPassword = password
         do {
             let origin = try PortOSEndpoint.make(
                 scheme: usesHTTPS ? "https" : "http",
@@ -153,6 +154,8 @@ struct AddTailcatInstanceView: View {
                 throw PortOSAPIError.server(status: 409, message: "This instance is already in your fleet. Remove its existing profile before pairing it through Tailcat.")
             }
             verifiedHealth = health
+        } catch PortOSAPIError.authenticationRequired {
+            errorMessage = PortOSAPIError.passwordFailureMessage(sentPassword: sentPassword)
         } catch {
             errorMessage = error.localizedDescription
         }

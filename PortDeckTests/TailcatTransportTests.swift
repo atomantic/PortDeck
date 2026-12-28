@@ -301,6 +301,7 @@ final class TailcatTransportTests: XCTestCase {
         XCTAssertTrue(requests.allSatisfy { !$0.httpShouldHandleCookies })
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer tunnel-session")
+        XCTAssertEqual(requests.map(\.timeoutInterval), [15, 330])
         let stored = await client.sessions.token(for: TailcatEndpoint.make(profileID: id).absoluteString)
         XCTAssertEqual(stored, "tunnel-session")
         await pool.discardDraft(for: id)

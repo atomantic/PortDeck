@@ -102,6 +102,66 @@ final class PortOSAPIClientTests: XCTestCase {
         XCTAssertEqual(args["text"] as? String, "Remember milk")
     }
 
+    func testOnlyActionsAndPeerSyncAllowLongRunningResponses() async throws {
+        let transport = ScriptedTransport { request in
+            switch request.url?.path {
+            case "/api/auth/login": .init(headers: ["Set-Cookie": "portos_auth=session; Path=/"])
+            case "/api/palette/action/ui_ask": .init(body: #"{"ok":true,"result":{"ok":true}}"#)
+            case "/api/instances": .init(body: #"{"self":null,"peers":[]}"#)
+            default: .init(body: "{}")
+            }
+        }
+        let client = PortOSAPIClient(transport: transport)
+
+        _ = try await client.invokeAction(id: "ui_ask", arguments: [:], baseURL: baseURL, password: "secret")
+        _ = try await client.sync(peerID: "peer-1", baseURL: baseURL, password: "secret")
+        _ = try await client.topology(baseURL: baseURL, password: "secret")
+        _ = try await client.invokeAction(id: "ui_ask", arguments: [:], baseURL: baseURL, password: nil)
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path ?? "" }, [
+            "/api/auth/login", "/api/palette/action/ui_ask", "/api/instances/peers/peer-1/sync",
+            "/api/instances", "/api/palette/action/ui_ask"
+        ])
+        XCTAssertEqual(requests.map(\.timeoutInterval), [15, 330, 330, 15, 330])
+    }
+
+    func testTimedOutActionOrSyncSaysWorkMayStillBeRunning() async {
+        let client = PortOSAPIClient(transport: FailingTransport(code: .timedOut))
+        for operation in [
+            { _ = try await client.invokeAction(id: "ui_ask", arguments: [:], baseURL: self.baseURL, password: nil) },
+            { _ = try await client.sync(peerID: "peer-1", baseURL: self.baseURL, password: nil) }
+        ] {
+            do {
+                try await operation()
+                XCTFail("Expected a timeout")
+            } catch {
+                XCTAssertEqual(error as? PortOSAPIError, .outcomeUnknown)
+                XCTAssertTrue(error.localizedDescription.contains("may still be working"))
+            }
+        }
+    }
+
+    func testOtherFailuresStillReportAnUnreachableInstance() async {
+        let timedOut = PortOSAPIClient(transport: FailingTransport(code: .timedOut))
+        let refused = PortOSAPIClient(transport: FailingTransport(code: .cannotConnectToHost))
+        for operation in [
+            { _ = try await timedOut.topology(baseURL: self.baseURL, password: nil) },
+            { _ = try await timedOut.login(baseURL: self.baseURL, password: "secret") },
+            { _ = try await refused.invokeAction(id: "ui_ask", arguments: [:], baseURL: self.baseURL, password: nil) }
+        ] {
+            do {
+                try await operation()
+                XCTFail("Expected a network failure")
+            } catch {
+                guard case .unreachable = error as? PortOSAPIError else {
+                    XCTFail("Expected unreachable, got \(error)")
+                    continue
+                }
+            }
+        }
+    }
+
     func testRemoteDesktopSessionUsesAuthenticatedInstanceEndpoint() async throws {
         let transport = MockTransport(statusCode: 201, body: """
         { "viewerPath": "/remote-desktop?token=example-token", "expiresAt": "2030-01-01T00:00:00Z" }
@@ -792,6 +852,14 @@ final class OriginBoundTransportTests: XCTestCase {
 
     private var sessionCredential: String { "Bearer fixture-session" }
     private func origin(_ value: String) -> HTTPOrigin? { HTTPOrigin(url: URL(string: value)!) }
+}
+
+private struct FailingTransport: HTTPTransport {
+    let code: URLError.Code
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        throw URLError(code)
+    }
 }
 
 /// A real TCP fixture: records accepted connections and complete HTTP requests,

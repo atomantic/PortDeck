@@ -62,7 +62,7 @@ struct QueuedTaskDetailView: View {
         .task(id: appState.selectedTab == .tasks) {
             if appState.selectedTab == .tasks { await load() }
         }
-        .refreshable { await load() }
+        .refreshable { await Task { await load() }.value }
     }
 
     private func detail(_ title: String, _ value: String) -> some View {

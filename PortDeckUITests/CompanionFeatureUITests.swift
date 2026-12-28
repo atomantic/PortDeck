@@ -70,4 +70,49 @@ final class CompanionFeatureUITests: XCTestCase {
         tap(app.buttons["File capture"])
         XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 5))
     }
+
+    /// Pull-to-refresh must reach the demo transport; a cancelled refresh leaves the old values on screen.
+    func testPullToRefreshUpdatesFleetVersionAndTaskList() {
+        app.terminate()
+        app.launchArguments = ["-demo-data", "-demo-refresh-changes"]
+        app.launch()
+
+        let versions = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'v1.8.'"))
+        // The launch refresh has applied once every demo instance shows a version; only then is the baseline stable.
+        XCTAssertTrue(waitUntil(timeout: 8) { versions.count == 3 }, "Expected one version label per demo instance")
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = (0..<versions.count).map { versions.element(boundBy: $0).label }
+        pullToRefresh()
+        XCTAssertTrue(
+            waitUntil(timeout: 8) {
+                versions.count == before.count
+                    && (0..<before.count).allSatisfy { versions.element(boundBy: $0).label != before[$0] }
+            },
+            "Fleet versions did not all change after pull"
+        )
+
+        tap(app.tabBars.buttons["Tasks"])
+        let refreshedTask = app.descendants(matching: .any)["recentTask.demo-task-refreshed"]
+        XCTAssertFalse(refreshedTask.waitForExistence(timeout: 2))
+        pullToRefresh()
+        XCTAssertTrue(refreshedTask.waitForExistence(timeout: 8), "Task list did not change after pull")
+    }
+
+    private func pullToRefresh() {
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        // A press-and-drag from the top edge is needed; a fast swipe does not reach the refresh threshold.
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        start.press(forDuration: 0.2, thenDragTo: end)
+    }
+
+    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return condition()
+    }
 }

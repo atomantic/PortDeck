@@ -26,10 +26,10 @@ struct ActionsView: View {
                     } else {
                         ActiveInstancePicker(instances: instances)
                         if let errorMessage { InlineMessage(text: errorMessage, kind: .error) }
-                        if isLoading {
-                            ProgressView("Loading live actions…").padding(.top, 60)
-                        } else if let selectedInstance, let manifest, manifestRoute == selectedInstance.route {
+                        if let selectedInstance, let manifest, manifestRoute == selectedInstance.route {
                             results(manifest.results(matching: searchText), for: selectedInstance)
+                        } else if isLoading {
+                            ProgressView("Loading live actions…").padding(.top, 60)
                         }
                     }
                 }
@@ -49,6 +49,8 @@ struct ActionsView: View {
             }
             .task(id: selectedInstance?.route) {
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }
+                // Returning from an action re-runs this task; keep the list the user is scrolled through.
+                if let selectedInstance, manifest != nil, manifestRoute == selectedInstance.route { return }
                 await loadManifest()
             }
         }
@@ -129,10 +131,14 @@ struct ActionsView: View {
             return
         }
         let route = instance.route
+        // A reload of the same instance keeps its list on screen until the new one arrives or fails.
+        let isSameRoute = manifestRoute == route
         let loadID = UUID()
         currentLoadID = loadID
-        manifest = nil
-        manifestRoute = nil
+        if !isSameRoute {
+            manifest = nil
+            manifestRoute = nil
+        }
         isLoading = true
         errorMessage = nil
         defer {
@@ -153,8 +159,10 @@ struct ActionsView: View {
         } catch {
             guard currentLoadID == loadID,
                   selectedInstance?.route == route else { return }
-            manifest = nil
-            manifestRoute = nil
+            if !isSameRoute {
+                manifest = nil
+                manifestRoute = nil
+            }
             errorMessage = error.portOSDescription(instanceName: selectedInstance?.displayName ?? "this PortOS instance")
         }
     }

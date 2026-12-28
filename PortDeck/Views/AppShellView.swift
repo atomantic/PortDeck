@@ -54,6 +54,12 @@ struct AppShellView: View {
             shownDraftIDs = SharedDraftQueue.seed(presenting: draft)
             await reviewSharedDrafts()
         }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase == .active { appState.followTodayForDailyLogCapture() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            appState.followTodayForDailyLogCapture()
+        }
         .alert("Shared drafts", isPresented: Binding(
             get: { draftError != nil }, set: { if !$0 { draftError = nil } }
         )) {

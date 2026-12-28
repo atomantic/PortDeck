@@ -87,6 +87,13 @@ func proxyRequest(t *testing.T, tunnel *Tunnel, path string, configure func(*htt
 	return resp
 }
 
+func TestProxyWaitsForLongRunningResponses(t *testing.T) {
+	tunnel, _ := testProxy(t, http.NotFoundHandler())
+	if tunnel.transport.ResponseHeaderTimeout <= 330*time.Second {
+		t.Fatal("proxy gives up before the app's long-running request timeout")
+	}
+}
+
 func TestLocalAdmissionAndFixedDestination(t *testing.T) {
 	tunnel, dials := testProxy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "127.0.0.1:5565" || r.Header.Get(authHeader) != "" {

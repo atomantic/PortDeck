@@ -47,10 +47,8 @@ struct EditInstanceView: View {
 
                 Section {
                     TextField("Server display name", text: $remoteName)
-                    if instance.authRequired || needsPassword {
-                        SecureField("PortOS password", text: $password)
-                            .textContentType(.password)
-                    }
+                    SecureField("PortOS password", text: $password)
+                        .textContentType(.password)
                 } header: {
                     Text("PortOS server")
                 } footer: {
@@ -86,13 +84,14 @@ struct EditInstanceView: View {
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
+        var sentPassword: String?
         do {
             let baseURL = try PortOSEndpoint.normalize(endpoint)
             guard instance.usesTailcat || !TailcatEndpoint.isTailcat(baseURL) else {
                 throw TailcatError.invalidEndpoint
             }
             let health = try await appState.api.discover(baseURL: baseURL)
-            let requiresPassword = health.authRequiredWasReported
+            var requiresPassword = health.authRequiredWasReported
                 ? health.authRequired : (instance.authRequired || needsPassword)
             if instance.usesTailcat && !requiresPassword { throw TailcatError.passwordRequired }
             if requiresPassword && password.isEmpty {
@@ -100,8 +99,14 @@ struct EditInstanceView: View {
                 throw PortOSAPIError.authenticationRequired
             }
             if !requiresPassword && !health.authRequiredWasReported {
-                _ = try await appState.api.topology(baseURL: baseURL, password: nil)
+                do {
+                    _ = try await appState.api.topology(baseURL: baseURL, password: nil)
+                } catch PortOSAPIError.authenticationRequired where !password.isEmpty {
+                    // The login below tries the entered password.
+                    requiresPassword = true
+                }
             }
+            sentPassword = requiresPassword ? password : nil
             // A session belongs to one endpoint and password. Saving ends the old one
             // (best-effort logout); the login below validates the password and opens
             // the replacement that the rename and later requests use.
@@ -137,8 +142,12 @@ struct EditInstanceView: View {
             dismiss()
             await appState.syncFleetIfEnabled(modelContext: modelContext)
         } catch {
-            if case PortOSAPIError.authenticationRequired = error { needsPassword = true }
-            errorMessage = error.portOSDescription(instanceName: instance.displayName)
+            if case PortOSAPIError.authenticationRequired = error {
+                needsPassword = true
+                errorMessage = PortOSAPIError.passwordFailureMessage(sentPassword: sentPassword)
+            } else {
+                errorMessage = error.portOSDescription(instanceName: instance.displayName)
+            }
         }
     }
 }

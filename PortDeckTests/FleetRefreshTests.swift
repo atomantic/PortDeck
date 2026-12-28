@@ -161,6 +161,26 @@ final class FleetRefreshTests: XCTestCase {
         XCTAssertEqual(instance.connectionState, .needsPassword)
     }
 
+    func testRefreshWithoutSavedPasswordExplainsWhereToEnterIt() async throws {
+        let context = try makeContext()
+        let instance = makeInstance(0, in: context)
+        let transport = ScriptedTransport { request in
+            if request.url?.path == "/api/system/health" {
+                return .init(body: #"{"status":"ok","hostname":"studio","name":"Discovered","authRequired":true}"#)
+            }
+            return .init(status: 401)
+        }
+        await FleetRefresh().run([instance], api: PortOSAPIClient(transport: transport), credentials: DemoCredentialStore())
+
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/api/system/health"], "No password is saved, so nothing else may be sent")
+        XCTAssertEqual(instance.connectionState, .needsPassword)
+        XCTAssertEqual(
+            instance.lastError,
+            "The password for this instance is missing or was not accepted. Enter it in Fleet → Edit connection."
+        )
+    }
+
     func testReachableRefusalsPersistDisplayableErrorWhileStayingOnline() async throws {
         let refusals: [(status: Int, code: String, message: String)] = [
             (403, "FORBIDDEN", "Host control is closed"),

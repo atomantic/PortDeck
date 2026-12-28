@@ -96,7 +96,7 @@ struct FleetView: View {
             }
             .sheet(isPresented: $showingAddInstance) { AddInstanceView() }
             .fullScreenCover(isPresented: $showingDemo) { OfflineDemoView() }
-            .refreshable { await refreshAll() }
+            .refreshable { await Task { await refreshAll() }.value }
             .task {
                 await appState.syncFleetIfEnabled(modelContext: modelContext)
                 if appState.selectedInstanceID == nil, let first = instances.first { appState.select(first) }

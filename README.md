@@ -203,9 +203,10 @@ Set a main-branch rule requiring the single **Build & Test** check from GitHub
 Actions. Leave “Require branches to be up to date before merging” off, and do
 not require the TestFlight deployment job. No owner bypass is needed by
 `deploy.sh`; ordinary PRs must satisfy the check. The gate runs portable script
-tests on Linux and requires successful native iOS validation for every change
-except changes confined to these regular files, which skip native tests and do
-not start a release:
+tests on Linux and requires successful native iOS validation for every change,
+with two exceptions: a push whose files a pull request run already tested
+(below), and changes confined to these regular files, which skip native tests
+and do not start a release:
 
 - `.quality.json`
 - `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `PLAN.md`, `PRIVACY.md` and `README.md` at the repository root
@@ -217,3 +218,14 @@ require native validation. Pushes compare the previous branch tip with the new
 one, and count as app changes when that tip is unavailable, such as on a new
 branch. Manual runs always execute native validation before the independent
 deployment job.
+
+When the native job passes on a pull request, its last step uploads a
+`native-ok-<tree>` artifact, kept for 7 days, naming the Git tree of the merge it
+tested. A push to `main`, `testflight` or `release/**` whose tree has such a
+marker skips the native job and still deploys. Merging a pull request that was
+tested against an older base produces a different tree (unless the files happen
+to match), so the tests run again. They also run when the marker is expired or
+was uploaded from a fork, when the run that uploaded it is not a pull request
+run of this workflow with a successful native job, or when the lookup fails. The marker does not cover
+anything outside the tree, such as a newer runner image or a changed repository
+variable; run the workflow by hand to test those.
