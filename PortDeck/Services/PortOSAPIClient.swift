@@ -191,7 +191,7 @@ enum PortOSAPIError: LocalizedError, Equatable {
     }
 
     static func instancePasswordMessage(for instanceName: String) -> String {
-        "Set an instance password on \(instanceName) to use this from PortDeck."
+        "Set an instance password on \(instanceName) to use this from this app."
     }
 
     /// Sheet copy for an authentication failure, chosen by the password that was actually sent.

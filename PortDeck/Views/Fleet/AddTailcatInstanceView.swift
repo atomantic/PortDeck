@@ -151,7 +151,8 @@ struct AddTailcatInstanceView: View {
             await appState.api.endSession(baseURL: baseURL)?.value
             try await appState.api.login(baseURL: baseURL, password: password)
             guard !instances.contains(where: { health.instanceID != nil && $0.instanceID == health.instanceID }) else {
-                throw PortOSAPIError.server(status: 409, message: "This instance is already in your fleet. Remove its existing profile before pairing it through Tailcat.")
+                errorMessage = "This instance is already in your fleet. Remove its existing profile before pairing it through Tailcat."
+                return
             }
             verifiedHealth = health
         } catch PortOSAPIError.authenticationRequired {

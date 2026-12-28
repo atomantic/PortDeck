@@ -129,12 +129,12 @@ struct InstanceDetailView: View {
             isPresented: $showingDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Remove from PortDeck", role: .destructive) { Task { await removeInstance() } }
+            Button("Remove from this app", role: .destructive) { Task { await removeInstance() } }
         } message: {
             Text(instance.usesTailcat
                 ? "This removes this device's Tailcat pairing and password. It does not revoke access on PortOS. Revoke the device or replace the server capability there if this phone was lost."
                 : appState.iCloudSyncEnabled
-                ? "This removes the connection and password from your synced PortDeck fleet. It does not change the PortOS server."
+                ? "This removes the connection and password from the fleet synced by this app. It does not change the PortOS server."
                 : "This removes the local connection and its Keychain password. It does not change the PortOS server.")
         }
         .confirmationDialog(
@@ -151,7 +151,7 @@ struct InstanceDetailView: View {
                 }
             }
         } message: {
-            Text("This changes the peer configuration on \(instance.displayName). It does not remove the other server from PortDeck.")
+            Text("This changes the peer configuration on \(instance.displayName). It does not remove the other server from this app.")
         }
         .task(id: refreshID) { await refresh() }
     }

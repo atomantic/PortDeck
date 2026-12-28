@@ -31,7 +31,7 @@ struct SettingsView: View {
                             .background(LinearGradient(colors: [.portAccent, .portViolet], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 15))
                         VStack(alignment: .leading, spacing: 3) {
                             Text("PortOS").font(.title3.weight(.bold))
-                            Text("PortDeck companion · \(version)").font(.caption).foregroundStyle(.secondary)
+                            Text("PortOS companion · \(version)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -76,7 +76,7 @@ struct SettingsView: View {
                 Section {
                     Label("Direct or private Tailcat connections", systemImage: "network.badge.shield.half.filled")
                     Label("Per-instance passwords in Keychain", systemImage: "key.fill")
-                    Label("HTTP and HTTPS on port 5555", systemImage: "arrow.left.arrow.right")
+                    Label("HTTP and HTTPS, port 5555 by default", systemImage: "arrow.left.arrow.right")
                 } header: {
                     Text("Connection model")
                 } footer: {
@@ -120,7 +120,7 @@ struct SettingsView: View {
                 if !appState.isOfflineDemo { TailcatSettingsSection() }
 
                 Section("Privacy") {
-                    Label("No PortDeck-operated servers", systemImage: "server.rack")
+                    Label("No servers run by the developer", systemImage: "server.rack")
                     Label("Current dictation sends text only", systemImage: "text.bubble")
                     Label("Speech recognition runs on device", systemImage: "waveform")
                     Label("Optional encrypted iCloud sync", systemImage: "icloud.and.arrow.up")
