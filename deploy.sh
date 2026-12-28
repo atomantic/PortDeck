@@ -61,8 +61,6 @@ BUILD_DIR="$SCRIPT_DIR/build"
 
 # Scheme names
 SCHEME_IOS="PortDeck"
-SCHEME_TEST="PortDeck"
-TEST_BUNDLE="PortDeckTests"
 APP_NAME="PortDeck"
 
 echo "🎯 Deploying to: iOS"
@@ -121,35 +119,9 @@ echo "⚙️  Regenerating Xcode project..."
 xcodegen generate
 
 if ! $SKIP_TESTS; then
-    echo "🧪 Running tests..."
-    DEVICE_ID=$(python3 scripts/select_ios_simulator.py)
-    if [ -z "$DEVICE_ID" ]; then
-        echo "❌ No available iPhone simulator found for tests"
-        exit 1
-    fi
-    DESTINATION="platform=iOS Simulator,id=$DEVICE_ID"
-    echo "📱 Test destination: $DESTINATION"
-    xcodebuild test \
-        -project "$PROJECT" \
-        -scheme "$SCHEME_TEST" \
-        -only-testing:"$TEST_BUNDLE" \
-        -destination "$DESTINATION" \
-        -configuration Debug \
-        CODE_SIGNING_ALLOWED=NO \
-        -quiet
-    echo "✅ Tests passed"
-
-    echo "🧪 Verifying both offline App Review demo entry points..."
-    xcodebuild test \
-        -project "$PROJECT" \
-        -scheme "$SCHEME_TEST" \
-        -only-testing:PortDeckUITests/PortDeckUITests/testOfflineDemoCanBeEnteredAndExited \
-        -only-testing:PortDeckUITests/PortDeckUITests/testOfflineDemoCanBeEnteredFromSettingsWithoutLogin \
-        -destination "$DESTINATION" \
-        -configuration Debug \
-        CODE_SIGNING_ALLOWED=NO \
-        -quiet
-    echo "✅ Offline App Review demo passed"
+    echo "🧪 Running complete local release test gate..."
+    ./scripts/test-native.sh --project-ready
+    echo "✅ Unit and offline App Review demo tests passed"
 fi
 
 rm -rf "$BUILD_DIR"
