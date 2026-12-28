@@ -147,8 +147,10 @@ Go, and Xcode. Local deployment and screenshot scripts use the same build step.
 `project.yml` remains authoritative.
 
 CI caches the finished `Vendor/PortDeckTailcat.xcframework` with `actions/cache`.
-The native test job restores and saves it; the TestFlight job only restores it, so
-every cached framework comes from a job that ran the Go tests. The key contains the runner
+The native test job restores and saves it. The TestFlight job restores it, and
+saves it only when the native job was skipped because a pull request run had
+already tested the same tree (a pull request's own cache is not visible to
+`main`), so every cached framework comes from tested sources. The key contains the runner
 OS, the Xcode build number, the Go version (`GO_VERSION` in `ci.yml`), and a hash
 of `Native/TailcatBridge/**` and `scripts/build_tailcat_bridge.sh`. There is no
 `restore-keys`, so a stale framework is never restored. On an exact hit, CI

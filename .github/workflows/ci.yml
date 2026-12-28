@@ -156,7 +156,7 @@ jobs:
   cd:
     runs-on: macos-latest
     name: Build and Deploy to TestFlight
-    needs: [preflight, ci]
+    needs: [preflight, native, ci]
     # The status function matters: the implicit success() would also skip this
     # job whenever any ancestor, such as native, was skipped.
     if: >-
@@ -235,6 +235,15 @@ jobs:
       - name: Build native Tailcat transport
         if: steps.tailcat-framework.outputs.cache-hit != 'true'
         run: ./scripts/build_tailcat_bridge.sh
+
+      # A skipped native job saved nothing for this branch. It is skipped before a
+      # deploy only when a pull request run already passed the Go tests on this tree.
+      - name: Save the framework the skipped native job did not
+        if: needs.native.result == 'skipped' && steps.tailcat-framework.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: Vendor/PortDeckTailcat.xcframework
+          key: ${{ steps.tailcat-framework.outputs.cache-primary-key }}
 
       - name: Generate Xcode project
         run: xcodegen generate
