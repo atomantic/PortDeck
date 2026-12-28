@@ -92,13 +92,31 @@ xcodebuild build \
   -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" \
   CODE_SIGNING_ALLOWED=NO
 
-xcodebuild test \
-  -project PortDeck.xcodeproj \
-  -scheme PortDeck \
-  -only-testing:PortDeckTests \
-  -destination "platform=iOS Simulator,id=$(python3 scripts/select_ios_simulator.py)" \
-  CODE_SIGNING_ALLOWED=NO
+# Local fast unit-test loop (bridge and project already built above).
+./scripts/test-native.sh --project-ready --unit-only
+# Complete local release test gate (unit suite and both offline UI contracts).
+./scripts/test-native.sh --project-ready
 ```
+
+For standalone tests without prebuilding dependencies, omit `--project-ready`;
+the existing Tailcat fingerprint check and XcodeGen prepare the project.
+Use `--only-testing PortDeckTests/SomeTestSuite` for focused iteration, then
+run the complete applicable gate before shipping. The local deploy command
+still runs both the complete unit suite and two offline App Review UI
+entry-point tests, except when its existing explicit skip flag is supplied.
+
+The script selects one exact available iPhone simulator, prefers shutdown
+stock-name devices, uses checkout-local DerivedData, limits Xcode jobs and
+disables parallel XCTest workers. Use `--simulator-id YOUR_UDID` (or
+`PORTDECK_TEST_SIMULATOR_ID=YOUR_UDID` for local deploy). It automatically
+uses an installed slashdo native lane from the standard Codex, Claude or
+OpenCode location, or `SLASHDO_NATIVE_XCODE=/path/to/native-xcode.sh`.
+An invalid explicit helper path fails rather than silently bypassing the
+queue. Without slashdo, direct Xcode fallback remains available, warns no
+host-wide lock is held and never explicitly boots, shuts down or erases
+devices; Xcode may leave a simulator booted. Do not run concurrent fallback
+native jobs. The hosted signed test runner, phase timeouts, coverage and
+tested-tree gate are unchanged.
 
 See [docs/PORTDECK_DESIGN.md](docs/PORTDECK_DESIGN.md) for the product structure and client architecture, and [docs/TAILCAT.md](docs/TAILCAT.md) for private pairing, security boundaries, server prerequisites, and native transport tests.
 
