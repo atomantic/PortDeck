@@ -42,10 +42,17 @@ class GateTests(unittest.TestCase):
     def test_deploy_job_requires_a_passing_gate_and_app_changes_on_push(self):
         deploy = WORKFLOW.read_text().split("\n  cd:\n")[1].split("\n    steps:")[0]
         deploy = " ".join(deploy.split())
-        self.assertIn("needs: [preflight, ci]", deploy)
+        self.assertIn("needs: [preflight, native, ci]", deploy)
         self.assertIn("!cancelled() && needs.ci.result == 'success' && "
                       "((github.event_name == 'push' && "
                       "needs.preflight.outputs.app_changed == 'true' &&", deploy)
+
+    def test_deploy_saves_the_framework_only_when_native_was_skipped(self):
+        deploy = WORKFLOW.read_text().split("\n  cd:\n")[1]
+        save = [step for step in deploy.split("\n      - ") if "actions/cache/save@" in step]
+        self.assertEqual(len(save), 1)
+        self.assertIn("if: needs.native.result == 'skipped' && "
+                      "steps.tailcat-framework.outputs.cache-hit != 'true'", save[0])
 
     def test_marker_is_uploaded_last_and_only_after_success(self):
         native = WORKFLOW.read_text().split("\n  native:\n")[1].split("\n  ci:\n")[0]
